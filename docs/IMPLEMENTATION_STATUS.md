@@ -30,8 +30,8 @@
 ## JavaScriptランタイムの状態
 
 - V8: Java Adapter、JNI C++ソース、CMakeの任意リンク経路を追加。Android ARM64 SDKビルドworkflowは別管理。V8 SDK artifactと libbrowser_v8.so のAPK同梱・実行試験は未確認。
-- JavaScriptCore: jsc-android AAR依存、JNI C API bridgeソース、CMake targetを追加。APKでの実ロード・評価試験は未確認。
-- SpiderMonkey: Java Adapterのみ。Android ARM64 SDK build workflowを追加したが、初回runはjob開始前に失敗。ライブラリ・JNI接続は未完了。
+- JavaScriptCore: jsc-android AAR依存、JNI C API bridgeソース、CMake targetを追加。APKビルドには成功したが、実機でのロード・評価試験は未確認。
+- SpiderMonkey: Java Adapterのみ。Android ARM64 SDK build workflowは実行中（Mozillaソース取得段階）。SDK artifact・JNI接続は未完了。
 - JavaScriptのブラウザイベントループ、Promise microtask checkpoint、Web API、DOM binding、Workerは未実装。
 - AUTO選択は現時点で実測速度ではなく、互換性確認後の固定優先順位。PINNED設定の永続化UIも未実装。
 
@@ -47,7 +47,7 @@ MainActivity の画面表示は現在もAndroid WebView。BrowserEnginePipeline 
 - Network cache、Cookie jar、TLS policy、HTTP/2・HTTP/3、ストリーミングキャンセル
 - 実測ベンチマーク、端末別プロファイル、スコアによるAUTO選択
 - 各ネイティブエンジンのAPK実行・適合性テスト
-- Engine lifecycle / registry / selector / domain contractの単体テスト
+- Engine lifecycle / registry / selectorのJUnitテストコードは追加済み。Maven CentralのHTTP 429で依存取得に失敗したため、APK公開workflowからテスト実行を分離。テストは未実行。
 
 ## 次のゲート
 
