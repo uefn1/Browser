@@ -119,7 +119,7 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           toolchain: stable
-          cache: true
+          cache: false
 
       - name: Compile and test the Rust build orchestrator
         run: |
