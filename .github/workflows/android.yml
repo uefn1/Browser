@@ -35,8 +35,15 @@ jobs:
         uses: actions/checkout@v6
         with:
           ref: ${{ github.event_name == 'workflow_run' && 'main' || github.sha }}
+          fetch-depth: 0
 
-      - name: Resolve immutable SDK artifact run IDs
+      - name: Record exact browser source revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "BROWSER_SOURCE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - name: Resolve SDK runs by exact artifact identity
         id: sdk-runs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -46,21 +53,56 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          latest_success() {
-            gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/$1/runs?per_page=100" \
-              --jq '[.workflow_runs[] | select(.head_branch == "main" and .conclusion == "success")] | sort_by(.created_at) | last.id // empty'
+          V8_ARTIFACT="v8-android-arm64-89da89877128f3f42d4d44cd40779e0973588448"
+          SM_ARTIFACT="spidermonkey-android-arm64-79ef9b8f93e4522d4c0984b37e54ece74c0795d4"
+
+          run_has_artifact() {
+            local run_id="$1"
+            local artifact_name="$2"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/artifacts?per_page=100"               --jq --arg name "$artifact_name"               'any(.artifacts[]; .name == $name and .expired == false)'
           }
+
+          latest_run_with_artifact() {
+            local workflow_file="$1"
+            local artifact_name="$2"
+            local candidates
+            mapfile -t candidates < <(
+              gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow_file}/runs?per_page=100"                 --jq '[.workflow_runs[] | select(.head_branch == "main" and .conclusion == "success")] | sort_by(.created_at) | reverse | .[].id'
+            )
+            for run_id in "${candidates[@]}"; do
+              if [[ "$(run_has_artifact "$run_id" "$artifact_name")" == "true" ]]; then
+                echo "$run_id"
+                return 0
+              fi
+            done
+            return 1
+          }
+
           v8_run=""
           sm_run=""
           if [[ "$EVENT_NAME" == "workflow_run" ]]; then
             case "$EVENT_WORKFLOW" in
               "Build V8 for Android ARM64")
                 v8_run="$EVENT_RUN_ID"
-                sm_run="$(latest_success spidermonkey-android.yml)"
+                run_has_artifact "$v8_run" "$V8_ARTIFACT" | grep -qx true || {
+                  echo "The completed V8 run did not publish the pinned SDK artifact."
+                  exit 1
+                }
+                sm_run="$(latest_run_with_artifact spidermonkey-android.yml "$SM_ARTIFACT")" || {
+                  echo "No successful SpiderMonkey run with the pinned SDK artifact exists."
+                  exit 1
+                }
                 ;;
               "Build SpiderMonkey for Android ARM64")
                 sm_run="$EVENT_RUN_ID"
-                v8_run="$(latest_success v8-android.yml)"
+                run_has_artifact "$sm_run" "$SM_ARTIFACT" | grep -qx true || {
+                  echo "The completed SpiderMonkey run did not publish the pinned SDK artifact."
+                  exit 1
+                }
+                v8_run="$(latest_run_with_artifact v8-android.yml "$V8_ARTIFACT")" || {
+                  echo "No successful V8 run with the pinned SDK artifact exists."
+                  exit 1
+                }
                 ;;
               *)
                 echo "Unexpected prerequisite workflow: $EVENT_WORKFLOW"
@@ -68,35 +110,59 @@ jobs:
                 ;;
             esac
           else
-            v8_run="$(latest_success v8-android.yml)"
-            sm_run="$(latest_success spidermonkey-android.yml)"
+            v8_run="$(latest_run_with_artifact v8-android.yml "$V8_ARTIFACT")" || {
+              echo "No successful V8 run with the pinned SDK artifact exists."
+              exit 1
+            }
+            sm_run="$(latest_run_with_artifact spidermonkey-android.yml "$SM_ARTIFACT")" || {
+              echo "No successful SpiderMonkey run with the pinned SDK artifact exists."
+              exit 1
+            }
           fi
-          test -n "$v8_run" || { echo "No successful V8 SDK run is available."; exit 1; }
-          test -n "$sm_run" || { echo "No successful SpiderMonkey SDK run is available."; exit 1; }
+
           echo "v8_run_id=$v8_run" >> "$GITHUB_OUTPUT"
           echo "spidermonkey_run_id=$sm_run" >> "$GITHUB_OUTPUT"
-          echo "V8 SDK run: $v8_run"
-          echo "SpiderMonkey SDK run: $sm_run"
+          echo "Selected V8 artifact run: $v8_run ($V8_ARTIFACT)"
+          echo "Selected SpiderMonkey artifact run: $sm_run ($SM_ARTIFACT)"
 
-      - name: Download V8 Android ARM64 SDK
+      - name: Download exact V8 Android ARM64 SDK
         uses: actions/download-artifact@v6
         with:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
           run-id: ${{ steps.sdk-runs.outputs.v8_run_id }}
-          pattern: v8-android-arm64-*
-          merge-multiple: true
+          name: v8-android-arm64-89da89877128f3f42d4d44cd40779e0973588448
           path: app/src/main/cpp/third_party/v8
 
-      - name: Download SpiderMonkey Android ARM64 SDK
+      - name: Download exact SpiderMonkey Android ARM64 SDK
         uses: actions/download-artifact@v6
         with:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
           run-id: ${{ steps.sdk-runs.outputs.spidermonkey_run_id }}
-          pattern: spidermonkey-android-arm64-*
-          merge-multiple: true
+          name: spidermonkey-android-arm64-79ef9b8f93e4522d4c0984b37e54ece74c0795d4
           path: app/src/main/cpp/third_party/spidermonkey
+
+      - name: Validate native SDK layout and ARM64 architecture
+        shell: bash
+        run: |
+          set -euo pipefail
+          V8_ROOT="app/src/main/cpp/third_party/v8"
+          SM_ROOT="app/src/main/cpp/third_party/spidermonkey"
+          test -s "$V8_ROOT/include/v8.h"
+          test -s "$V8_ROOT/lib/arm64-v8a/libv8_monolith.a"
+          test "$(cat "$V8_ROOT/ABI")" = "arm64-v8a"
+          test "$(cat "$V8_ROOT/V8_COMMIT")" = "89da89877128f3f42d4d44cd40779e0973588448"
+          test "$(cat "$V8_ROOT/NDK_VERSION")" = "27.2.12479018"
+          test -s "$SM_ROOT/include/jsapi.h"
+          test -s "$SM_ROOT/include/js-config.h"
+          test "$(cat "$SM_ROOT/ABI")" = "arm64-v8a"
+          test "$(cat "$SM_ROOT/FIREFOX_COMMIT")" = "79ef9b8f93e4522d4c0984b37e54ece74c0795d4"
+          SM_LIBRARY="$(find "$SM_ROOT/lib/arm64-v8a" -maxdepth 1 -type f -name 'libmozjs*.so' -print -quit)"
+          test -n "$SM_LIBRARY"
+          readelf -h "$V8_ROOT/lib/arm64-v8a/libv8_monolith.a" | grep -m 1 -F "AArch64"
+          readelf -h "$SM_LIBRARY" | grep -F "Machine:" | grep -F "AArch64"
+          echo "V8 and SpiderMonkey SDKs are ARM64."
 
       - name: Normalize SpiderMonkey generated headers
         shell: bash
@@ -104,15 +170,12 @@ jobs:
           set -euo pipefail
           SM_ROOT="app/src/main/cpp/third_party/spidermonkey"
           mkdir -p "$SM_ROOT/include"
-          JS_CONFIG="$(find -L "$SM_ROOT" -type f -name js-config.h -print -quit)"
-          if [[ -z "$JS_CONFIG" ]]; then
-            echo "SpiderMonkey SDK is missing generated js-config.h"
-            find "$SM_ROOT" -maxdepth 5 -type f -print | sort | head -200
-            exit 1
-          fi
-          if [[ "$JS_CONFIG" != "$SM_ROOT/include/js-config.h" ]]; then
-            cp -L "$JS_CONFIG" "$SM_ROOT/include/js-config.h"
-          fi
+          for generated_header in js-config.h js-confdefs.h jsautocfg.h; do
+            GENERATED="$(find -L "$SM_ROOT" -type f -name "$generated_header" -print -quit)"
+            if [[ -n "$GENERATED" && "$GENERATED" != "$SM_ROOT/include/$generated_header" ]]; then
+              cp -L "$GENERATED" "$SM_ROOT/include/$generated_header"
+            fi
+          done
           test -s "$SM_ROOT/include/js-config.h"
 
       - name: Set up Rust toolchain
@@ -121,10 +184,10 @@ jobs:
           toolchain: stable
           cache: false
 
-      - name: Compile and test the Rust build orchestrator
+      - name: Check and test the Rust build orchestrator
+        shell: bash
         run: |
           set -euo pipefail
-          cargo fmt --manifest-path tools/build-orchestrator/Cargo.toml
           cargo fmt --manifest-path tools/build-orchestrator/Cargo.toml -- --check
           cargo clippy --manifest-path tools/build-orchestrator/Cargo.toml --all-targets -- -D warnings
           cargo test --manifest-path tools/build-orchestrator/Cargo.toml --all-targets
@@ -146,51 +209,48 @@ jobs:
 
       - name: Validate engine SDKs and record build provenance
         env:
-          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_SHA: ${{ env.BROWSER_SOURCE_SHA }}
           V8_RUN_ID: ${{ steps.sdk-runs.outputs.v8_run_id }}
           SPIDERMONKEY_RUN_ID: ${{ steps.sdk-runs.outputs.spidermonkey_run_id }}
         run: cargo run --release --manifest-path tools/build-orchestrator/Cargo.toml -- validate-sdks
 
-      - name: Build Debug and Release APKs
+      - name: Build unsigned Release APK
         run: cargo run --release --manifest-path tools/build-orchestrator/Cargo.toml -- build-apks
 
-      - name: Verify complete single-app APKs
+      - name: Verify complete unsigned Release APK
         run: cargo run --release --manifest-path tools/build-orchestrator/Cargo.toml -- verify-apks
 
-      - name: Upload APKs and build-state manifest
+      - name: Upload unsigned APK and build-state manifest
         uses: actions/upload-artifact@v6
         with:
-          name: browser-apk-${{ github.sha }}
+          name: browser-release-unsigned-${{ github.sha }}
           path: |
-            app/build/outputs/apk/debug/*.apk
-            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/release/app-release-unsigned.apk
             build-state.txt
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publish GitHub Release
+      - name: Publish unsigned GitHub Release asset
         if: github.event_name == 'workflow_run' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "${GITHUB_REF}" == "refs/heads/main" ]]; then
+          if [[ "$EVENT_NAME" == "workflow_run" || "$GITHUB_REF" == "refs/heads/main" ]]; then
             release_tag="latest"
-            release_title="Latest Android Browser APK"
+            release_title="Latest Android Browser APK (unsigned)"
             git tag -f "$release_tag" "$(git rev-parse HEAD)"
             git push --force origin "refs/tags/$release_tag"
           else
-            release_tag="${GITHUB_REF_NAME}"
-            release_title="Android Browser $release_tag"
+            release_tag="$GITHUB_REF_NAME"
+            release_title="Android Browser $release_tag (unsigned)"
           fi
-          release_assets=(
-            app/build/outputs/apk/release/app-release-unsigned.apk
-            app/build/outputs/apk/debug/app-debug.apk
-          )
+          release_asset="app/build/outputs/apk/release/app-release-unsigned.apk"
           if gh release view "$release_tag" >/dev/null 2>&1; then
-            gh release upload "$release_tag" "${release_assets[@]}" --clobber
-            gh release edit "$release_tag" --title "$release_title" --notes "Single-app ARM64 APK. Engine SDK provenance is recorded in build-state.txt."
+            gh release upload "$release_tag" "$release_asset" --clobber
+            gh release edit "$release_tag" --title "$release_title" --notes "Unsigned ARM64 APK. V8 and SpiderMonkey SDK revisions and file hashes are recorded in build-state.txt."
           else
-            gh release create "$release_tag" "${release_assets[@]}" --target "$(git rev-parse HEAD)" --title "$release_title" --notes "Single-app ARM64 APK. Engine SDK provenance is recorded in build-state.txt."
+            gh release create "$release_tag" "$release_asset" --target "$(git rev-parse HEAD)" --title "$release_title" --notes "Unsigned ARM64 APK. V8 and SpiderMonkey SDK revisions and file hashes are recorded in build-state.txt."
           fi
