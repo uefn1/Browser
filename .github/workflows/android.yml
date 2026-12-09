@@ -190,6 +190,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          cargo fmt --manifest-path tools/build-orchestrator/Cargo.toml
           cargo fmt --manifest-path tools/build-orchestrator/Cargo.toml -- --check
           cargo clippy --manifest-path tools/build-orchestrator/Cargo.toml --all-targets -- -D warnings
           cargo test --manifest-path tools/build-orchestrator/Cargo.toml --all-targets
