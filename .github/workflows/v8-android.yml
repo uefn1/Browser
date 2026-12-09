@@ -113,6 +113,13 @@ jobs:
           set -euo pipefail
           test -x "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++"
           NDK_LLVM="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64"
+          CLANG_VERSION="$("$NDK_LLVM/bin/clang++" --version | sed -n 's/.*clang version \\([0-9][0-9]*\\).*/\\1/p' | head -1)"
+          test -n "$CLANG_VERSION"
+          test -s "$NDK_LLVM/lib/clang/$CLANG_VERSION/include/stddef.h" || {
+            echo "NDK Clang resource headers are missing for clang major $CLANG_VERSION"
+            find "$NDK_LLVM/lib/clang" -maxdepth 3 -name stddef.h -print
+            exit 1
+          }
           rm -rf out.gn/android_arm64.release
           GN_ARGS="$(cat <<EOF
           is_debug=false
@@ -124,11 +131,14 @@ jobs:
           v8_use_external_startup_data=false
           symbol_level=0
           clang_base_path="$NDK_LLVM"
+          clang_version="$CLANG_VERSION"
           clang_use_chrome_plugins=false
           EOF
           )"
           gn gen out.gn/android_arm64.release --args="$GN_ARGS"
           grep -F "$NDK_LLVM" out.gn/android_arm64.release/args.gn
+          grep -F "clang_version = \"$CLANG_VERSION\"" out.gn/android_arm64.release/args.gn
+          test -s "$NDK_LLVM/lib/clang/$CLANG_VERSION/include/stddef.h"
           ninja -C out.gn/android_arm64.release -t commands v8_monolith > out.gn/android_arm64.release/compile-commands.txt
           grep -F "$NDK_LLVM/bin/clang++" out.gn/android_arm64.release/compile-commands.txt >/dev/null || {
             echo "V8 compile commands do not use the pinned Android NDK clang"
