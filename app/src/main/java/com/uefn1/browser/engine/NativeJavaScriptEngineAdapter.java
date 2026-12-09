@@ -57,11 +57,12 @@ public abstract class NativeJavaScriptEngineAdapter implements EngineAdapter {
         if (!isReady()) return CompletableFuture.completedFuture(
                 EngineResult.failure(EngineResult.Status.UNSUPPORTED, "Native runtime is not available", 0));
         if (request == null) throw new IllegalArgumentException("request required");
+        final long handle = runtimeHandle;
         try {
             return CompletableFuture.supplyAsync(() -> {
             long started = System.nanoTime();
             try {
-                String result = evaluate(runtimeHandle, request.getSource(), request.getTimeoutMillis());
+                String result = evaluate(handle, request.getSource(), request.getTimeoutMillis());
                 if (result != null && result.startsWith("TIMEOUT:"))
                     throw new NativeExecutionException(result, true);
                 if (result != null && result.startsWith("ERROR:"))
