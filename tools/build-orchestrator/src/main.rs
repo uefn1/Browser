@@ -216,9 +216,29 @@ fn validate_sdks() -> Result<(), String> {
     Ok(())
 }
 
+fn verify_sdk_hashes(state: &BuildState) -> Result<(), String> {
+    if state.abi != ABI {
+        return Err(format!("Build-state ABI mismatch: expected {ABI}, got {}", state.abi));
+    }
+    if state.ndk_version != NDK_VERSION || state.v8_commit != V8_COMMIT || state.firefox_commit != FIREFOX_COMMIT {
+        return Err("Build-state SDK provenance does not match the pinned build configuration".into());
+    }
+    if state.sdk_sha256.is_empty() {
+        return Err("Build-state contains no SDK file hashes".into());
+    }
+    for (path, expected) in &state.sdk_sha256 {
+        let actual = sha256_file(Path::new(path))?;
+        if &actual != expected {
+            return Err(format!("SDK file changed after validation: {path}"));
+        }
+    }
+    Ok(())
+}
+
 fn build_apks() -> Result<(), String> {
     let mut state = BuildState::read()?;
     state.require_stage(Stage::SdkValidated)?;
+    verify_sdk_hashes(&state)?;
     let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
     let worker_arg = format!("--max-workers={workers}");
     let status = Command::new("gradle")
@@ -267,6 +287,7 @@ fn verify_one_apk(path: &str) -> Result<(), String> {
 fn verify_apks() -> Result<(), String> {
     let mut state = BuildState::read()?;
     state.require_stage(Stage::ApkBuilt)?;
+    verify_sdk_hashes(&state)?;
     verify_one_apk("app/build/outputs/apk/debug/app-debug.apk")?;
     verify_one_apk("app/build/outputs/apk/release/app-release-unsigned.apk")?;
     state.stage = Stage::ApkVerified;
