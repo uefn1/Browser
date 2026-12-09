@@ -240,3 +240,25 @@ For each failure, record the workflow name and run ID, job and step, repository 
 - `tools/build-orchestrator/src/main.rs`
 - `app/build.gradle`
 - `app/src/main/cpp/CMakeLists.txt`
+
+
+### 2.4 Clang version parsing and Rust cache discovery / Clang version抽出とRust cache探索
+
+追加のActionsログで次の問題を確認した。
+The next Actions logs exposed two additional pipeline defects.
+
+- V8 workflowのClang version抽出で、sedの正規表現が過剰にescapeされていた。結果としてmajor versionが空になり、V8のGN生成前にstepが終了した。
+- Rust cache actionはrepository rootでCargo metadataを実行し、rootにCargo.tomlがないためcache restoreに失敗した。後続のRust test自体は実行できていたが、cache actionの失敗ログと不要な処理が残っていた。
+
+修正:
+- Clang versionはgrep -oEでclang version <major>を抽出し、数値だけを取り出す方式に変更した。
+- NDK Clang executableのpath表記を修正し、実行ファイルの存在を事前検査する。
+- Rust orchestratorは依存crateがないため、setup-rust-toolchainの自動cacheを無効化した。Rust compile、Clippy、testは明示的なmanifest pathで引き続き実行する。
+
+Fixes:
+- Extract clang version <major> with grep -oE, then extract the numeric major version.
+- Correct the NDK Clang executable path and verify that the executable exists before querying it.
+- Disable automatic Rust caching because the orchestrator has no external crate dependencies and its manifest is not at repository root. Formatting, Clippy, and tests still use the explicit manifest path.
+
+修正後のV8 workflow runでGN生成とコンパイルが進むことを確認する。Clang version抽出stepを通過しただけではV8 SDK成功とはみなさない。
+The corrected V8 workflow must still prove that GN generation, compilation, and SDK packaging succeed. Passing the version extraction step alone is not a successful V8 build.
