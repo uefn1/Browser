@@ -78,8 +78,7 @@ jobs:
           target_os = ["android"]
           EOF
           # Incremental, history-free sync; fetch independent DEPS entries concurrently.
-          gclient sync --no-history --jobs=8
-          python3 "$DEPOT_TOOLS_DIR/ensure_bootstrap.py"
+          gclient sync --no-history --jobs=16
 
       - name: Generate Android ARM64 build
         working-directory: ${{ runner.temp }}/v8-work/v8
