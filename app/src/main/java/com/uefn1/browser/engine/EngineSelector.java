@@ -35,7 +35,7 @@ public final class EngineSelector {
             }
             if (!allowFallback) return new Selection(null, "manual engine unavailable or incompatible");
         }
-        compatible.sort(Comparator.comparingInt(a -> {
+        compatible.sort(Comparator.<EngineAdapter>comparingInt(a -> {
             String id = a.describe().getId();
             // V8 is the primary engine until measured profiles are available.
             if ("v8".equals(id)) return 0;
