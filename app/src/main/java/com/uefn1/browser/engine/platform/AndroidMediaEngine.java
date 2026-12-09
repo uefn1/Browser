@@ -47,7 +47,7 @@ public final class AndroidMediaEngine implements MediaEngine {
                         mime == null ? "unknown" : mime,
                         duration == null ? 0 : Long.parseLong(duration));
             } catch (Exception e) { throw new java.util.concurrent.CompletionException(e); }
-            finally { retriever.release(); }
+            finally { try { retriever.release(); } catch (Exception ignored) { } }
         }, worker);
     }
     private static <T> CompletionStage<T> failed(Throwable t) {
