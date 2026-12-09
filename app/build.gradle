@@ -7,6 +7,12 @@ android {
     compileSdk 35
     ndkVersion '27.2.12479018'
 
+    sourceSets {
+        main {
+            jniLibs.srcDirs += ['src/main/cpp/third_party/spidermonkey/lib']
+        }
+    }
+
     defaultConfig {
         applicationId 'com.uefn1.browser'
         minSdk 26
