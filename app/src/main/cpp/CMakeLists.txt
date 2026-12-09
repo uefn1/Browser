@@ -5,6 +5,8 @@ project(browser_v8 LANGUAGES CXX)
 set(V8_ROOT "${CMAKE_CURRENT_LIST_DIR}/third_party/v8")
 set(V8_ARCHIVE "${V8_ROOT}/lib/arm64-v8a/libv8_monolith.a")
 
+add_library(browser_native_marker STATIC native_build_marker.cc)
+
 if(EXISTS "${V8_ARCHIVE}")
     add_library(browser_v8 SHARED v8_jni.cc)
     target_include_directories(browser_v8 PRIVATE "${V8_ROOT}/include")
