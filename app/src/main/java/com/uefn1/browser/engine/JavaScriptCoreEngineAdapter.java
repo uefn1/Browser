@@ -14,7 +14,7 @@ public final class JavaScriptCoreEngineAdapter extends NativeJavaScriptEngineAda
         CAPS = Collections.unmodifiableSet(caps);
     }
     public JavaScriptCoreEngineAdapter() {
-        super(new EngineDescriptor("javascriptcore", "JavaScriptCore", "native-package-pending",
+        super(new EngineDescriptor("javascriptcore", "JavaScriptCore", "2026004.0.1",
                 EngineDomain.JAVASCRIPT, CAPS, Collections.singleton("arm64-v8a"),
                 Collections.singleton(ExecutionMode.JIT), 26), "browser_jsc");
     }
