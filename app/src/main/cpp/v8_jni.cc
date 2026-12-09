@@ -32,17 +32,25 @@ void InitializeV8() {
     });
 }
 
-std::string ToUtf8(JNIEnv* env, jstring value) {
+std::u16string ToUtf16(JNIEnv* env, jstring value) {
     if (!value) return {};
-    const char* chars = env->GetStringUTFChars(value, nullptr);
+    const jchar* chars = env->GetStringChars(value, nullptr);
     if (!chars) return {};
-    std::string result(chars);
-    env->ReleaseStringUTFChars(value, chars);
+    jsize length = env->GetStringLength(value);
+    std::u16string result(reinterpret_cast<const char16_t*>(chars),
+                          reinterpret_cast<const char16_t*>(chars) + length);
+    env->ReleaseStringChars(value, chars);
     return result;
 }
 
-jstring NewJavaString(JNIEnv* env, const std::string& value) {
-    return env->NewStringUTF(value.c_str());
+jstring NewJavaString(JNIEnv* env, const std::u16string& value) {
+    return env->NewString(reinterpret_cast<const jchar*>(value.data()),
+                          static_cast<jsize>(value.size()));
+}
+
+jstring NewJavaAscii(JNIEnv* env, const std::string& value) {
+    std::u16string text(value.begin(), value.end());
+    return NewJavaString(env, text);
 }
 
 Runtime* FromHandle(jlong handle) {
@@ -77,8 +85,8 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_com_uefn1_browser_engine_V8EngineAdapter_evaluate(
         JNIEnv* env, jobject, jlong handle, jstring source, jlong timeout_ms) {
     Runtime* runtime = FromHandle(handle);
-    if (!runtime || !runtime->isolate) return NewJavaString(env, "ERROR: invalid V8 runtime");
-    const std::string code = ToUtf8(env, source);
+    if (!runtime || !runtime->isolate) return NewJavaAscii(env, "ERROR: invalid V8 runtime");
+    const std::u16string code = ToUtf16(env, source);
     v8::Isolate* isolate = runtime->isolate;
     std::atomic<bool> finished{false};
     std::atomic<bool> timed_out{false};
@@ -111,12 +119,12 @@ Java_com_uefn1_browser_engine_V8EngineAdapter_evaluate(
             auto script = v8::Script::Compile(context, text.ToLocalChecked());
             if (script.IsEmpty()) {
                 v8::String::Utf8Value message(isolate, try_catch.Exception());
-                output = std::string("ERROR: ") + (*message ? *message : "compile failed");
+                output = "ERROR: compile failed";
             } else {
                 auto result = script.ToLocalChecked()->Run(context);
                 if (result.IsEmpty()) {
                     v8::String::Utf8Value message(isolate, try_catch.Exception());
-                    output = std::string("ERROR: ") + (*message ? *message : "execution failed");
+                    output = "ERROR: execution failed";
                 } else {
                     v8::String::Utf8Value value(isolate, result.ToLocalChecked());
                     output = *value ? *value : "";
@@ -129,7 +137,7 @@ Java_com_uefn1_browser_engine_V8EngineAdapter_evaluate(
     if (watchdog.joinable()) watchdog.join();
     if (timed_out.load()) {
         isolate->CancelTerminateExecution();
-        return NewJavaString(env, "TIMEOUT: JavaScript execution deadline exceeded");
+        return NewJavaAscii(env, "TIMEOUT: JavaScript execution deadline exceeded");
     }
     return NewJavaString(env, output);
 }
