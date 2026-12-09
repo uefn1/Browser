@@ -101,7 +101,7 @@ jobs:
           test -x "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++"
           echo "ANDROID_NDK_ROOT=$NDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$NDK_ROOT" >> "$GITHUB_ENV"
-          echo "Using NDK clang: $("$(printf '%s' "$NDK_ROOT")/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version | head -1)"
+          echo "Using NDK clang: $("$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version | head -1)"
 
       - name: Generate and validate Android ARM64 GN configuration
         working-directory: ${{ runner.temp }}/v8-work/v8
