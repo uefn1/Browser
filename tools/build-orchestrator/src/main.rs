@@ -1,8 +1,7 @@
 use std::{
     collections::BTreeMap,
     env,
-    fs::{self, File},
-    io::Read,
+    fs::{self},
     path::Path,
     process::{Command, Stdio},
 };
@@ -276,12 +275,35 @@ fn verify_apks() -> Result<(), String> {
     Ok(())
 }
 
+fn check_docs() -> Result<(), String> {
+    let path = "docs/APK_BUILD_ERROR_REPAIR.md";
+    let content = fs::read_to_string(path).map_err(|e| format!("Cannot read {path}: {e}"))?;
+    let mut violations = Vec::new();
+    for (line_index, line) in content.lines().enumerate() {
+        for ch in line.chars() {
+            let code = ch as u32;
+            let allowed = ch.is_ascii()
+                || (0x3000..=0x303F).contains(&code)
+                || (0x3040..=0x309F).contains(&code)
+                || (0x30A0..=0x30FF).contains(&code)
+                || (0x3400..=0x4DBF).contains(&code)
+                || (0x4E00..=0x9FFF).contains(&code)
+                || (0xF900..=0xFAFF).contains(&code)
+                || (0xFF00..=0xFFEF).contains(&code);
+            if !allowed { violations.push(format!("line {}: U+{code:04X} ({ch})", line_index + 1)); }
+        }
+    }
+    if !violations.is_empty() { return Err(format!("Non-Japanese/non-English characters found in {path}:\n{}", violations.join("\n"))); }
+    println!("DOCS_CHARSET_OK: {path} contains only Japanese/English characters and standard punctuation");
+    Ok(())
+}
 fn run() -> Result<(), String> {
     match env::args().nth(1).as_deref() {
         Some("validate-sdks") => validate_sdks(),
         Some("build-apks") => build_apks(),
         Some("verify-apks") => verify_apks(),
-        _ => Err("Usage: browser-build-orchestrator <validate-sdks|build-apks|verify-apks>".into()),
+        Some("check-docs") => check_docs(),
+        _ => Err("Usage: browser-build-orchestrator <validate-sdks|build-apks|verify-apks|check-docs>".into()),
     }
 }
 
@@ -289,5 +311,35 @@ fn main() {
     if let Err(error) = run() {
         eprintln!("BUILD_ORCHESTRATOR_ERROR: {error}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stage_parser_accepts_only_known_states() {
+        assert_eq!(Stage::parse("sdk_validated").unwrap(), Stage::SdkValidated);
+        assert_eq!(Stage::parse("apk_built").unwrap(), Stage::ApkBuilt);
+        assert!(Stage::parse("published").is_err());
+    }
+
+    #[test]
+    fn state_transition_requires_exact_predecessor() {
+        let state = BuildState {
+            stage: Stage::SdkValidated,
+            repository_commit: "commit".into(),
+            v8_run_id: "1".into(),
+            spidermonkey_run_id: "2".into(),
+            abi: ABI.into(),
+            ndk_version: NDK_VERSION.into(),
+            clang_version: "clang version test".into(),
+            v8_commit: V8_COMMIT.into(),
+            firefox_commit: FIREFOX_COMMIT.into(),
+            sdk_sha256: BTreeMap::new(),
+        };
+        assert!(state.require_stage(Stage::SdkValidated).is_ok());
+        assert!(state.require_stage(Stage::ApkBuilt).is_err());
     }
 }
