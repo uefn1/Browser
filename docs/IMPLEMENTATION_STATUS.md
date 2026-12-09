@@ -32,7 +32,7 @@
 ## JavaScriptランタイム
 
 - **JavaScriptCore**: jsc-android AAR、JNI C API bridge、CMake targetを実装。APKビルドでJSCライブラリ同梱を確認済み。実機ロード・評価・timeout試験は未実施。
-- **SpiderMonkey**: Android ARM64 SDK build workflow成功、SDK artifact生成済み。JSAPI JNI bridgeとCMake targetを追加。最初のAPK統合ビルドはC++20要求を満たさず失敗したため、CMake/NDK標準をC++20へ修正中。APK同梱・実機実行は未確認。
+- **SpiderMonkey**: Android ARM64 SDK build workflow成功、SDK artifact生成済み。JSAPI JNI bridgeとCMake targetを追加。C++20標準への修正後、JNIコンパイルは進み、生成ヘッダー js-config.h のSDK梱包漏れで失敗。Mozilla object directoryから生成ヘッダーをSDKへ含める修正を追加。APK同梱・実機実行は未確認。
 - **V8**: Isolate/Context JNI bridgeとCMake targetを追加。ピン留めしたAndroid ARM64 SDK build workflowを開始。SDK artifact、APK同梱、実機実行は未確認。
 - Native JS Runtimeは作成・実行・破棄を同一の専用スレッドで直列化。JSC/SpiderMonkeyのスレッド所有権を維持する。
 - AUTO選択: 副作用のない算術ベンチマークを2回warmup + 5 samplesで計測し、中央値をABI/API別に保存。対応可能な全候補に有効な測定値が揃った場合のみ中央値で比較し、それ以外はV8→JSC→SpiderMonkeyの固定優先順位を使用。実機での性能妥当性は未検証。

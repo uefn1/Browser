@@ -71,6 +71,13 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/include"
           mkdir -p "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/lib/arm64-v8a"
           cp -R "$DIST/include/." "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/include/"
+          JS_CONFIG="$(find "$OBJ" -type f -name js-config.h -print -quit)"
+          test -n "$JS_CONFIG"
+          cp "$JS_CONFIG" "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/include/js-config.h"
+          for generated_header in js-confdefs.h jsautocfg.h; do
+            generated_path="$(find "$OBJ" -type f -name "$generated_header" -print -quit)"
+            if [[ -n "$generated_path" ]]; then cp "$generated_path" "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/include/"; fi
+          done
           find "$DIST/bin" -maxdepth 1 -type f -name '*.so' -exec cp {} "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/lib/arm64-v8a/" \;
           find "$DIST/lib" -maxdepth 1 -type f \( -name '*.a' -o -name '*.so' \) -exec cp {} "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/lib/arm64-v8a/" \; || true
           find "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/lib/arm64-v8a" -maxdepth 1 -type f -print

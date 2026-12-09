@@ -34,7 +34,7 @@ This file distinguishes source code, SDK artifacts, APK packaging, and verified 
 | Engine | Source / SDK | APK / runtime state |
 |---|---|---|
 | JavaScriptCore | jsc-android AAR + JNI C API bridge + CMake target | Prior APK build confirmed libjsc.so and libbrowser_jsc.so packaging. Device runtime smoke test remains outstanding. |
-| SpiderMonkey | Pinned Firefox source; Android ARM64 SDK workflow completed successfully and uploaded an approximately 90 MB SDK artifact. JSAPI JNI bridge and optional CMake target added. | First SDK-enabled APK build failed because SpiderMonkey headers require C++20 while the app was configured for C++17. C++20 fix is being applied; no APK packaging or device runtime verification yet. |
+| SpiderMonkey | Pinned Firefox source; Android ARM64 SDK workflow completed successfully and uploaded an approximately 90 MB SDK artifact. JSAPI JNI bridge and optional CMake target added. | The first SDK-enabled APK build exposed a C++17/C++20 mismatch; that was corrected. The next build reached SpiderMonkey JNI compilation but failed because generated js-config.h was missing from the SDK package. The SDK workflow now copies generated configuration headers from the Mozilla object directory. APK packaging and device runtime verification remain outstanding. |
 | V8 | Pinned V8 source; Isolate/Context JNI bridge and optional CMake target; Android ARM64 SDK workflow is running. | SDK artifact and APK integration not yet confirmed. |
 
 ## AUTO benchmark
