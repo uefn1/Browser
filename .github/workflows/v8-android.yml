@@ -113,7 +113,7 @@ jobs:
           set -euo pipefail
           test -x "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++"
           NDK_LLVM="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64"
-          CLANG_VERSION="$("$NDK_LLVM/bin/clang++" --version | sed -n 's/.*clang version \\([0-9][0-9]*\\).*/\\1/p' | head -1)"
+          CLANG_VERSION="$("$NDK_LLVM\/bin\/clang++" --version | grep -oE "clang version [0-9]+" | grep -oE "[0-9]+" | head -1)"
           test -n "$CLANG_VERSION"
           test -s "$NDK_LLVM/lib/clang/$CLANG_VERSION/include/stddef.h" || {
             echo "NDK Clang resource headers are missing for clang major $CLANG_VERSION"
