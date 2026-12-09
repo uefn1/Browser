@@ -35,9 +35,6 @@ public class EngineManagerTest {
     @Test public void initializationFailureDoesNotHideOtherAdapters() {
         EngineRegistry registry = new EngineRegistry();
         FakeNetwork ready = new FakeNetwork();
-        EngineAdapter broken = new FakeNetwork() {
-            @Override public void initialize() { throw new IllegalStateException("expected test failure"); }
-        };
         // Use distinct descriptors to avoid duplicate registry IDs.
         registry.register(ready);
         EngineAdapter failing = new EngineAdapter() {
