@@ -3,15 +3,17 @@ package com.uefn1.browser.engine.platform;
 import com.uefn1.browser.engine.*;
 import com.uefn1.browser.engine.domain.HtmlParserEngine;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 import org.jsoup.Jsoup;
+import org.jsoup.nodes.Attribute;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.nodes.Node;
 import org.jsoup.nodes.TextNode;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -61,18 +63,23 @@ public final class JsoupHtmlParserEngine implements HtmlParserEngine {
             if (stream == null) throw new IllegalStateException("No HTML input for navigation " + navigationId);
             byte[] bytes;
             synchronized (stream) { bytes = stream.toByteArray(); }
-            Document document = Jsoup.parse(new String(bytes, StandardCharsets.UTF_8));
-            Counter counter = new Counter();
-            JSONObject root = serializeElement(document, 0, counter);
-            return new HtmlParseResult(navigationId, root.toString(), counter.value);
+            try {
+                Document document = Jsoup.parse(new ByteArrayInputStream(bytes), null, "");
+                Counter counter = new Counter();
+                JSONObject root = serializeElement(document, 0, counter);
+                return new HtmlParseResult(navigationId, root.toString(), counter.value);
+            } catch (Exception error) {
+                throw new java.util.concurrent.CompletionException(error);
+            }
         }, parser);
     }
-    private static JSONObject serializeElement(Element element, int depth, Counter counter) {
+    private static JSONObject serializeElement(Element element, int depth, Counter counter) throws JSONException {
         if (depth > 128 || ++counter.value > MAX_NODES) throw new IllegalStateException("DOM snapshot limits exceeded");
         JSONObject result = new JSONObject();
         result.put("tag", element.tagName());
         JSONObject attrs = new JSONObject();
-        element.attributes().forEach(attribute -> attrs.put(attribute.getKey(), attribute.getValue()));
+        for (Attribute attribute : element.attributes())
+            attrs.put(attribute.getKey(), attribute.getValue());
         result.put("attrs", attrs);
         JSONArray children = new JSONArray();
         for (Node child : element.childNodes()) {
