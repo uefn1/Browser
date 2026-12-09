@@ -104,8 +104,8 @@ jobs:
               cp -L "$generated_path" "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/include/$generated_header"
             fi
           done
-          find "$DIST/bin" -maxdepth 1 -type f -name '*.so' -exec cp -L {} "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/lib/arm64-v8a/" \\;
-          find "$DIST/lib" -maxdepth 1 -type f \\( -name '*.a' -o -name '*.so' \\) -exec cp -L {} "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/lib/arm64-v8a/" \\; || true
+          find "$DIST/bin" -maxdepth 1 -type f -name '*.so' -exec cp -L {} "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/lib/arm64-v8a/" +
+          find "$DIST/lib" -maxdepth 1 -type f \( -name '*.a' -o -name '*.so' \) -exec cp -L {} "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/lib/arm64-v8a/" + || true
           test -s "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/include/jsapi.h"
           test -n "$(find "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/lib/arm64-v8a" -name 'libmozjs*.so' -print -quit)"
           git -C "$PWD" rev-parse HEAD > "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/FIREFOX_COMMIT"
