@@ -93,6 +93,7 @@ public final class PlatformNetworkEngine implements NetworkEngine {
         }, io);
     }
     @Override public void beginNavigation(long navigationId) { cancelled.remove(navigationId); }
+    @Override public void endNavigation(long navigationId) { cancelled.remove(navigationId); }
     @Override public void cancel(long navigationId) {
         cancelled.add(navigationId);
         Set<HttpURLConnection> connections = active.remove(navigationId);
