@@ -57,11 +57,35 @@ jobs:
           retention-days: 14
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          gh release create "${GITHUB_REF_NAME}" \
-            app/build/outputs/apk/release/app-release-unsigned.apk \
-            app/build/outputs/apk/debug/app-debug.apk \
-            --generate-notes
+          set -euo pipefail
+
+          if [[ "${GITHUB_REF}" == "refs/heads/main" ]]; then
+            release_tag="latest"
+            release_title="Latest Android Browser APK"
+            # Keep the rolling latest tag on the exact source used for this build.
+            git tag -f "${release_tag}" "${GITHUB_SHA}"
+            git push --force origin "refs/tags/${release_tag}"
+          else
+            release_tag="${GITHUB_REF_NAME}"
+            release_title="Android Browser ${release_tag}"
+          fi
+
+          release_assets=(
+            app/build/outputs/apk/release/app-release-unsigned.apk
+            app/build/outputs/apk/debug/app-debug.apk
+          )
+
+          if gh release view "${release_tag}" >/dev/null 2>&1; then
+            gh release upload "${release_tag}" "${release_assets[@]}" --clobber
+            gh release edit "${release_tag}" --title "${release_title}" --notes "Automated Android APK build from commit ${GITHUB_SHA}."
+          else
+            gh release create "${release_tag}" "${release_assets[@]}" \
+              --target "${GITHUB_SHA}" \
+              --title "${release_title}" \
+              --notes "Automated Android APK build from commit ${GITHUB_SHA}."
+          fi
