@@ -68,6 +68,23 @@ jobs:
           merge-multiple: true
           path: app/src/main/cpp/third_party/spidermonkey
 
+      - name: Normalize SpiderMonkey generated headers
+        run: |
+          set -euo pipefail
+          SM_ROOT="app/src/main/cpp/third_party/spidermonkey"
+          mkdir -p "$SM_ROOT/include"
+          JS_CONFIG="$(find -L "$SM_ROOT" -type f -name js-config.h -print -quit)"
+          if [[ -z "$JS_CONFIG" ]]; then
+            echo "SpiderMonkey SDK is missing generated js-config.h"
+            find "$SM_ROOT" -maxdepth 4 -type f -print | sort | head -200
+            exit 1
+          fi
+          if [[ "$JS_CONFIG" != "$SM_ROOT/include/js-config.h" ]]; then
+            cp -L "$JS_CONFIG" "$SM_ROOT/include/js-config.h"
+          fi
+          test -s "$SM_ROOT/include/js-config.h"
+          echo "SpiderMonkey js-config.h normalized: $SM_ROOT/include/js-config.h"
+
       - name: Verify all required engine SDKs before compilation
         run: |
           set -euo pipefail
