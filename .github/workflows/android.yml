@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -94,8 +94,14 @@ jobs:
           gradle-version: '8.9'
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
-      - name: Build APK
-        run: gradle --no-daemon --parallel :app:assembleDebug :app:assembleRelease
+      - name: Build APK with maximum available parallelism
+        env:
+          GRADLE_OPTS: -Xmx5g -XX:MaxMetaspaceSize=1g -Dorg.gradle.parallel=true -Dorg.gradle.caching=true
+        run: |
+          set -euo pipefail
+          WORKERS="$(nproc)"
+          echo "Using $WORKERS parallel Gradle workers"
+          gradle --no-daemon --parallel --build-cache --max-workers="$WORKERS" --stacktrace :app:assembleDebug :app:assembleRelease
 
       - name: Verify complete single-app APK outputs
         run: |
