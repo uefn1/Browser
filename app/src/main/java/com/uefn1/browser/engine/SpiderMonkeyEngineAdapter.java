@@ -14,7 +14,7 @@ public final class SpiderMonkeyEngineAdapter extends NativeJavaScriptEngineAdapt
         CAPS = Collections.unmodifiableSet(caps);
     }
     public SpiderMonkeyEngineAdapter() {
-        super(new EngineDescriptor("spidermonkey", "Mozilla SpiderMonkey", "native-package-pending",
+        super(new EngineDescriptor("spidermonkey", "Mozilla SpiderMonkey", "79ef9b8f93e4522d4c0984b37e54ece74c0795d4",
                 EngineDomain.JAVASCRIPT, CAPS, Collections.singleton("arm64-v8a"),
                 Collections.singleton(ExecutionMode.JIT), 26), "browser_spidermonkey");
     }
