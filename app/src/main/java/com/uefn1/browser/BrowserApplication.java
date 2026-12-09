@@ -4,6 +4,7 @@ import android.app.Application;
 import com.uefn1.browser.engine.EngineManager;
 import com.uefn1.browser.engine.EngineRegistry;
 import com.uefn1.browser.engine.EngineBootstrap;
+import com.uefn1.browser.engine.EngineSelectionPreferences;
 import java.util.List;
 import java.util.concurrent.CompletionStage;
 
@@ -13,19 +14,22 @@ public final class BrowserApplication extends Application {
     private EngineManager engineManager;
     private CompletionStage<List<String>> engineInitialization;
     private BrowserEnginePipeline browserPipeline;
+    private EngineSelectionPreferences engineSelectionPreferences;
 
     @Override public void onCreate() {
         super.onCreate();
         engineRegistry = EngineBootstrap.createRegistry();
         engineManager = new EngineManager(engineRegistry);
         engineInitialization = engineManager.initializeAll();
-        browserPipeline = new BrowserEnginePipeline(engineManager, engineInitialization);
+        engineSelectionPreferences = new EngineSelectionPreferences(this);
+        browserPipeline = new BrowserEnginePipeline(engineManager, engineInitialization, engineSelectionPreferences);
     }
 
     public EngineRegistry getEngineRegistry() { return engineRegistry; }
     public EngineManager getEngineManager() { return engineManager; }
     public CompletionStage<List<String>> getEngineInitialization() { return engineInitialization; }
     public BrowserEnginePipeline getBrowserPipeline() { return browserPipeline; }
+    public EngineSelectionPreferences getEngineSelectionPreferences() { return engineSelectionPreferences; }
 
     @Override public void onTerminate() {
         if (engineManager != null) engineManager.close();
