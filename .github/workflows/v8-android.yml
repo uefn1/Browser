@@ -91,6 +91,7 @@ jobs:
             target_os="android"
             target_cpu="arm64"
             v8_target_cpu="arm64"
+            android_ndk_root="/usr/local/lib/android/sdk/ndk/27.2.12479018"
             is_component_build=false
             v8_monolithic=true
             v8_use_external_startup_data=false
