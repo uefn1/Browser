@@ -159,6 +159,8 @@ fn validate_sdks() -> Result<(), String> {
         "app/src/main/cpp/third_party/v8/lib/arm64-v8a/libv8_monolith.a",
         "app/src/main/cpp/third_party/v8/V8_COMMIT",
         "app/src/main/cpp/third_party/v8/NDK_VERSION",
+        "app/src/main/cpp/third_party/v8/ABI",
+        "app/src/main/cpp/third_party/spidermonkey/ABI",
         "app/src/main/cpp/third_party/v8/NDK_CLANG_VERSION",
         "app/src/main/cpp/third_party/v8/V8_CLANG_VERSION",
         "app/src/main/cpp/third_party/v8/V8_CLANG_RESOURCE_DIR",
@@ -174,6 +176,8 @@ fn validate_sdks() -> Result<(), String> {
     };
     let v8_commit = read_trimmed("app/src/main/cpp/third_party/v8/V8_COMMIT")?;
     let ndk = read_trimmed("app/src/main/cpp/third_party/v8/NDK_VERSION")?;
+    let v8_abi = read_trimmed("app/src/main/cpp/third_party/v8/ABI")?;
+    let sm_abi = read_trimmed("app/src/main/cpp/third_party/spidermonkey/ABI")?;
     let clang = read_trimmed("app/src/main/cpp/third_party/v8/NDK_CLANG_VERSION")?;
     let v8_clang = read_trimmed("app/src/main/cpp/third_party/v8/V8_CLANG_VERSION")?;
     let v8_clang_resource = read_trimmed("app/src/main/cpp/third_party/v8/V8_CLANG_RESOURCE_DIR")?;
@@ -184,6 +188,9 @@ fn validate_sdks() -> Result<(), String> {
     }
     if ndk != NDK_VERSION {
         return Err(format!("V8 NDK mismatch: expected {NDK_VERSION}, got {ndk}"));
+    }
+    if v8_abi != ABI || sm_abi != ABI {
+        return Err(format!("Native SDK ABI mismatch: expected {ABI}, V8={v8_abi}, SpiderMonkey={sm_abi}"));
     }
     if firefox != FIREFOX_COMMIT {
         return Err(format!("SpiderMonkey revision mismatch: expected {FIREFOX_COMMIT}, got {firefox}"));
