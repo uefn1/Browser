@@ -257,7 +257,7 @@ fn build_apks() -> Result<(), String> {
     let worker_arg = format!("--max-workers={workers}");
     let status = Command::new("gradle")
         .args(["--no-daemon", "--parallel", "--build-cache", &worker_arg,
-            "--stacktrace", ":app:assembleDebug", ":app:assembleRelease"])
+            "--stacktrace", ":app:assembleRelease"])
         .env("GRADLE_OPTS", "-Xmx5g -XX:MaxMetaspaceSize=1g -Dorg.gradle.parallel=true -Dorg.gradle.caching=true")
         .stdin(Stdio::null())
         .status()
@@ -265,11 +265,10 @@ fn build_apks() -> Result<(), String> {
     if !status.success() {
         return Err(format!("Gradle failed with status {status}"));
     }
-    require_file("app/build/outputs/apk/debug/app-debug.apk")?;
     require_file("app/build/outputs/apk/release/app-release-unsigned.apk")?;
     state.stage = Stage::ApkBuilt;
     state.write()?;
-    println!("APK_BUILT: Debug and Release APK files exist");
+    println!("APK_BUILT: unsigned Release APK exists");
     Ok(())
 }
 
@@ -302,11 +301,10 @@ fn verify_apks() -> Result<(), String> {
     let mut state = BuildState::read()?;
     state.require_stage(Stage::ApkBuilt)?;
     verify_sdk_hashes(&state)?;
-    verify_one_apk("app/build/outputs/apk/debug/app-debug.apk")?;
     verify_one_apk("app/build/outputs/apk/release/app-release-unsigned.apk")?;
     state.stage = Stage::ApkVerified;
     state.write()?;
-    println!("APK_VERIFIED: complete single-app ARM64 package");
+    println!("APK_VERIFIED: complete single-app unsigned ARM64 package");
     Ok(())
 }
 
