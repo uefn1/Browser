@@ -53,6 +53,10 @@ public abstract class NativeJavaScriptEngineAdapter implements EngineAdapter {
             long started = System.nanoTime();
             try {
                 String result = evaluate(runtimeHandle, request.getSource(), request.getTimeoutMillis());
+                if (result != null && result.startsWith("TIMEOUT:"))
+                    throw new NativeExecutionException(result, true);
+                if (result != null && result.startsWith("ERROR:"))
+                    throw new NativeExecutionException(result, false);
                 return EngineResult.success(result, System.nanoTime() - started);
             } catch (NativeExecutionException error) {
                 EngineResult.Status status = error.isTimeout()
