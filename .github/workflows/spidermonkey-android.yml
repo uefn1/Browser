@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: spidermonkey-android-arm64
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build-spidermonkey:
@@ -29,8 +29,10 @@ jobs:
 
       - name: Fetch pinned Mozilla source
         run: |
-          git clone --filter=blob:none https://github.com/mozilla-firefox/firefox.git mozilla
-          git -C mozilla checkout "${FIREFOX_REVISION}"
+          git init mozilla
+          git -C mozilla remote add origin https://github.com/mozilla-firefox/firefox.git
+          git -C mozilla fetch --depth=1 --filter=blob:none origin "${FIREFOX_REVISION}"
+          git -C mozilla checkout --detach FETCH_HEAD
 
       - name: Bootstrap Android toolchain
         working-directory: mozilla
@@ -38,6 +40,7 @@ jobs:
           MOZBUILD_STATE_PATH: ${{ runner.temp }}/mozbuild
         run: |
           ./mach --no-interactive bootstrap --application-choice="GeckoView/Firefox for Android"
+          echo "MOZBUILD_STATE_PATH=$MOZBUILD_STATE_PATH" >> "$GITHUB_ENV"
 
       - name: Configure SpiderMonkey Android ARM64
         working-directory: mozilla
