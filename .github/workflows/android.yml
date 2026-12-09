@@ -53,8 +53,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          V8_ARTIFACT="v8-android-arm64-89da89877128f3f42d4d44cd40779e0973588448"
-          SM_ARTIFACT="spidermonkey-android-arm64-79ef9b8f93e4522d4c0984b37e54ece74c0795d4"
+          V8_ARTIFACT="v8-android-arm64-v2-89da89877128f3f42d4d44cd40779e0973588448"
+          SM_ARTIFACT="spidermonkey-android-arm64-v2-79ef9b8f93e4522d4c0984b37e54ece74c0795d4"
 
           run_has_artifact() {
             local run_id="$1"
@@ -131,7 +131,7 @@ jobs:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
           run-id: ${{ steps.sdk-runs.outputs.v8_run_id }}
-          name: v8-android-arm64-89da89877128f3f42d4d44cd40779e0973588448
+          name: v8-android-arm64-v2-89da89877128f3f42d4d44cd40779e0973588448
           path: app/src/main/cpp/third_party/v8
 
       - name: Download exact SpiderMonkey Android ARM64 SDK
@@ -140,7 +140,7 @@ jobs:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
           run-id: ${{ steps.sdk-runs.outputs.spidermonkey_run_id }}
-          name: spidermonkey-android-arm64-79ef9b8f93e4522d4c0984b37e54ece74c0795d4
+          name: spidermonkey-android-arm64-v2-79ef9b8f93e4522d4c0984b37e54ece74c0795d4
           path: app/src/main/cpp/third_party/spidermonkey
 
       - name: Validate native SDK layout and ARM64 architecture
@@ -149,6 +149,8 @@ jobs:
           set -euo pipefail
           V8_ROOT="app/src/main/cpp/third_party/v8"
           SM_ROOT="app/src/main/cpp/third_party/spidermonkey"
+          test "$(cat "$V8_ROOT/SDK_SCHEMA")" = "2"
+          test "$(cat "$SM_ROOT/SDK_SCHEMA")" = "2"
           test -s "$V8_ROOT/include/v8.h"
           test -s "$V8_ROOT/lib/arm64-v8a/libv8_monolith.a"
           test "$(cat "$V8_ROOT/ABI")" = "arm64-v8a"
