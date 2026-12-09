@@ -3,7 +3,7 @@ package com.uefn1.browser.engine;
 import com.uefn1.browser.engine.platform.AndroidFontEngine;
 import com.uefn1.browser.engine.platform.AndroidImageDecoderEngine;
 import com.uefn1.browser.engine.platform.AndroidMediaEngine;
-import com.uefn1.browser.engine.platform.PlatformNetworkEngine;
+import com.uefn1.browser.engine.platform.PlatformNetworkEngine;\nimport com.uefn1.browser.engine.platform.AndroidCanvasGraphicsEngine;
 
 /** Central provider registration. Native JS runtimes are optional until their .so files ship. */
 public final class EngineBootstrap {
@@ -17,7 +17,7 @@ public final class EngineBootstrap {
         registry.register(new PlatformNetworkEngine());
         registry.register(new AndroidImageDecoderEngine());
         registry.register(new AndroidMediaEngine());
-        registry.register(new AndroidFontEngine());
+        registry.register(new AndroidFontEngine());\n        registry.register(new AndroidCanvasGraphicsEngine());
         return registry;
     }
 
