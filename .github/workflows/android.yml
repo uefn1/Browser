@@ -124,9 +124,13 @@ jobs:
       - name: Compile and test the Rust build orchestrator
         run: |
           set -euo pipefail
+          cargo fmt --manifest-path tools/build-orchestrator/Cargo.toml
           cargo fmt --manifest-path tools/build-orchestrator/Cargo.toml -- --check
           cargo clippy --manifest-path tools/build-orchestrator/Cargo.toml --all-targets -- -D warnings
           cargo test --manifest-path tools/build-orchestrator/Cargo.toml --all-targets
+
+      - name: Enforce Japanese and English documentation charset
+        run: cargo run --manifest-path tools/build-orchestrator/Cargo.toml -- check-docs
 
       - name: Set up JDK 17
         uses: actions/setup-java@v6
@@ -160,7 +164,7 @@ jobs:
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk
-            build-state.json
+            build-state.txt
           if-no-files-found: error
           retention-days: 14
 
