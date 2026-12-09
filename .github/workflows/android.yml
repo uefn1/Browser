@@ -2,12 +2,18 @@ name: Android APK
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
+    paths-ignore:
+      - ".github/workflows/v8-android.yml"
+      - ".github/workflows/spidermonkey-android.yml"
   pull_request:
     branches: [main]
   workflow_dispatch:
   workflow_run:
-    workflows: ["Build V8 for Android ARM64"]
+    workflows:
+      - "Build V8 for Android ARM64"
+      - "Build SpiderMonkey for Android ARM64"
     types: [completed]
     branches: [main]
 
@@ -16,64 +22,84 @@ permissions:
   actions: read
 
 concurrency:
-  group: android-${{ github.ref }}
-  cancel-in-progress: true
+  group: android-${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
-      - name: Checkout
+      - name: Checkout browser sources
         uses: actions/checkout@v6
         with:
-          ref: ${{ github.event_name == 'workflow_run' && 'main' || github.ref }}
+          ref: ${{ github.event_name == 'workflow_run' && 'main' || github.sha }}
 
-      - name: Locate latest successful V8 SDK build
-        id: latest-v8
+      - name: Resolve immutable SDK artifact run IDs
+        id: sdk-runs
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_WORKFLOW: ${{ github.event.workflow_run.name }}
+          EVENT_RUN_ID: ${{ github.event.workflow_run.id }}
+        shell: bash
         run: |
-          if [[ "${GITHUB_EVENT_NAME}" == "workflow_run" ]]; then
-            run_id="${{ github.event.workflow_run.id }}"
-            test "${{ github.event.workflow_run.conclusion }}" = "success"
+          set -euo pipefail
+          latest_success() {
+            gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/$1/runs?per_page=100" \
+              --jq '[.workflow_runs[] | select(.head_branch == "main" and .conclusion == "success")] | sort_by(.created_at) | last.id // empty'
+          }
+          v8_run=""
+          sm_run=""
+          if [[ "$EVENT_NAME" == "workflow_run" ]]; then
+            case "$EVENT_WORKFLOW" in
+              "Build V8 for Android ARM64")
+                v8_run="$EVENT_RUN_ID"
+                sm_run="$(latest_success spidermonkey-android.yml)"
+                ;;
+              "Build SpiderMonkey for Android ARM64")
+                sm_run="$EVENT_RUN_ID"
+                v8_run="$(latest_success v8-android.yml)"
+                ;;
+              *)
+                echo "Unexpected prerequisite workflow: $EVENT_WORKFLOW"
+                exit 1
+                ;;
+            esac
           else
-            run_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/v8-android.yml/runs?per_page=100" --jq '[.workflow_runs[] | select(.head_branch == "main" and .conclusion == "success")] | sort_by(.created_at) | last.id // empty')"
+            v8_run="$(latest_success v8-android.yml)"
+            sm_run="$(latest_success spidermonkey-android.yml)"
           fi
-          test -n "$run_id" || { echo "No successful V8 SDK build exists; refusing to create a partial APK."; exit 1; }
-          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          test -n "$v8_run" || { echo "No successful V8 SDK run is available."; exit 1; }
+          test -n "$sm_run" || { echo "No successful SpiderMonkey SDK run is available."; exit 1; }
+          echo "v8_run_id=$v8_run" >> "$GITHUB_OUTPUT"
+          echo "spidermonkey_run_id=$sm_run" >> "$GITHUB_OUTPUT"
+          echo "V8 SDK run: $v8_run"
+          echo "SpiderMonkey SDK run: $sm_run"
 
       - name: Download V8 Android ARM64 SDK
         uses: actions/download-artifact@v6
         with:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
-          run-id: ${{ steps.latest-v8.outputs.run_id }}
+          run-id: ${{ steps.sdk-runs.outputs.v8_run_id }}
           pattern: v8-android-arm64-*
           merge-multiple: true
           path: app/src/main/cpp/third_party/v8
-
-      - name: Locate latest successful SpiderMonkey SDK build
-        id: latest-sm
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          run_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/spidermonkey-android.yml/runs?per_page=100" --jq '[.workflow_runs[] | select(.head_branch == "main" and .conclusion == "success")] | sort_by(.created_at) | last.id // empty')"
-          test -n "$run_id" || { echo "No successful SpiderMonkey SDK build exists; refusing to create a partial APK."; exit 1; }
-          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
 
       - name: Download SpiderMonkey Android ARM64 SDK
         uses: actions/download-artifact@v6
         with:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
-          run-id: ${{ steps.latest-sm.outputs.run_id }}
+          run-id: ${{ steps.sdk-runs.outputs.spidermonkey_run_id }}
           pattern: spidermonkey-android-arm64-*
           merge-multiple: true
           path: app/src/main/cpp/third_party/spidermonkey
 
       - name: Normalize SpiderMonkey generated headers
+        shell: bash
         run: |
           set -euo pipefail
           SM_ROOT="app/src/main/cpp/third_party/spidermonkey"
@@ -81,27 +107,26 @@ jobs:
           JS_CONFIG="$(find -L "$SM_ROOT" -type f -name js-config.h -print -quit)"
           if [[ -z "$JS_CONFIG" ]]; then
             echo "SpiderMonkey SDK is missing generated js-config.h"
-            find "$SM_ROOT" -maxdepth 4 -type f -print | sort | head -200
+            find "$SM_ROOT" -maxdepth 5 -type f -print | sort | head -200
             exit 1
           fi
           if [[ "$JS_CONFIG" != "$SM_ROOT/include/js-config.h" ]]; then
             cp -L "$JS_CONFIG" "$SM_ROOT/include/js-config.h"
           fi
           test -s "$SM_ROOT/include/js-config.h"
-          echo "SpiderMonkey js-config.h normalized: $SM_ROOT/include/js-config.h"
 
-      - name: Verify all required engine SDKs before compilation
+      - name: Set up Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+          cache: true
+
+      - name: Compile and test the Rust build orchestrator
         run: |
           set -euo pipefail
-          test -s app/src/main/cpp/third_party/v8/include/v8.h
-          test -s app/src/main/cpp/third_party/v8/lib/arm64-v8a/libv8_monolith.a
-          test "$(cat app/src/main/cpp/third_party/v8/V8_COMMIT)" = "89da89877128f3f42d4d44cd40779e0973588448"
-          test "$(cat app/src/main/cpp/third_party/v8/NDK_VERSION)" = "27.2.12479018"
-          test -s app/src/main/cpp/third_party/v8/NDK_CLANG_VERSION
-          cat app/src/main/cpp/third_party/v8/NDK_CLANG_VERSION
-          test -s app/src/main/cpp/third_party/spidermonkey/include/jsapi.h
-          test -n "$(find app/src/main/cpp/third_party/spidermonkey/lib/arm64-v8a -maxdepth 1 -name 'libmozjs*.so' -print -quit)"
-          echo "V8 and SpiderMonkey SDKs are both present; one-app packaging is mandatory."
+          cargo fmt --manifest-path tools/build-orchestrator/Cargo.toml -- --check
+          cargo clippy --manifest-path tools/build-orchestrator/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path tools/build-orchestrator/Cargo.toml --all-targets
 
       - name: Set up JDK 17
         uses: actions/setup-java@v6
@@ -115,40 +140,32 @@ jobs:
           gradle-version: '8.9'
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
-      - name: Build APK with maximum available parallelism
+      - name: Validate engine SDKs and record build provenance
         env:
-          GRADLE_OPTS: -Xmx5g -XX:MaxMetaspaceSize=1g -Dorg.gradle.parallel=true -Dorg.gradle.caching=true
-        run: |
-          set -euo pipefail
-          WORKERS="$(nproc)"
-          echo "Using $WORKERS parallel Gradle workers"
-          gradle --no-daemon --parallel --build-cache --max-workers="$WORKERS" --stacktrace :app:assembleDebug :app:assembleRelease
+          GITHUB_SHA: ${{ github.sha }}
+          V8_RUN_ID: ${{ steps.sdk-runs.outputs.v8_run_id }}
+          SPIDERMONKEY_RUN_ID: ${{ steps.sdk-runs.outputs.spidermonkey_run_id }}
+        run: cargo run --release --manifest-path tools/build-orchestrator/Cargo.toml -- validate-sdks
 
-      - name: Verify complete single-app APK outputs
-        run: |
-          set -euo pipefail
-          test -s app/build/outputs/apk/debug/app-debug.apk
-          test -s app/build/outputs/apk/release/app-release-unsigned.apk
-          for apk in app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release-unsigned.apk; do
-            unzip -l "$apk" | grep -q "lib/arm64-v8a/libbrowser_jsc.so"
-            unzip -l "$apk" | grep -q "lib/arm64-v8a/libjsc.so"
-            unzip -l "$apk" | grep -q "lib/arm64-v8a/libbrowser_v8.so"
-            unzip -l "$apk" | grep -q "lib/arm64-v8a/libbrowser_spidermonkey.so"
-            unzip -l "$apk" | grep -Eq "lib/arm64-v8a/libmozjs[^/]*\\.so"
-          done
-          ls -lh app/build/outputs/apk/{debug,release}/*.apk
+      - name: Build Debug and Release APKs
+        run: cargo run --release --manifest-path tools/build-orchestrator/Cargo.toml -- build-apks
 
-      - name: Upload APK artifacts
+      - name: Verify complete single-app APKs
+        run: cargo run --release --manifest-path tools/build-orchestrator/Cargo.toml -- verify-apks
+
+      - name: Upload APKs and build-state manifest
         uses: actions/upload-artifact@v6
         with:
           name: browser-apk-${{ github.sha }}
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk
+            build-state.json
           if-no-files-found: error
           retention-days: 14
 
       - name: Publish GitHub Release
+        if: github.event_name == 'workflow_run' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -157,19 +174,19 @@ jobs:
           if [[ "${GITHUB_REF}" == "refs/heads/main" ]]; then
             release_tag="latest"
             release_title="Latest Android Browser APK"
-            git tag -f "${release_tag}" "${GITHUB_SHA}"
-            git push --force origin "refs/tags/${release_tag}"
+            git tag -f "$release_tag" "$(git rev-parse HEAD)"
+            git push --force origin "refs/tags/$release_tag"
           else
             release_tag="${GITHUB_REF_NAME}"
-            release_title="Android Browser ${release_tag}"
+            release_title="Android Browser $release_tag"
           fi
           release_assets=(
             app/build/outputs/apk/release/app-release-unsigned.apk
             app/build/outputs/apk/debug/app-debug.apk
           )
-          if gh release view "${release_tag}" >/dev/null 2>&1; then
-            gh release upload "${release_tag}" "${release_assets[@]}" --clobber
-            gh release edit "${release_tag}" --title "${release_title}" --notes "Single-app APK containing V8, JavaScriptCore and SpiderMonkey from commit ${GITHUB_SHA}."
+          if gh release view "$release_tag" >/dev/null 2>&1; then
+            gh release upload "$release_tag" "${release_assets[@]}" --clobber
+            gh release edit "$release_tag" --title "$release_title" --notes "Single-app ARM64 APK. Engine SDK provenance is recorded in build-state.json."
           else
-            gh release create "${release_tag}" "${release_assets[@]}" --target "${GITHUB_SHA}" --title "${release_title}" --notes "Single-app APK containing V8, JavaScriptCore and SpiderMonkey from commit ${GITHUB_SHA}."
+            gh release create "$release_tag" "${release_assets[@]}" --target "$(git rev-parse HEAD)" --title "$release_title" --notes "Single-app ARM64 APK. Engine SDK provenance is recorded in build-state.json."
           fi
