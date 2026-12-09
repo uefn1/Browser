@@ -50,12 +50,11 @@ public final class BasicStyleResolverEngine implements StyleResolverEngine {
             JSONObject rule = rules.getJSONObject(i);
             if (matches(tag, attrs, rule.optString("selector"))) {
                 JSONObject declarations = rule.optJSONObject("declarations");
-                if (declarations != null) for (String key : declarations.keySet())
-                    values.put(key, declarations.optString(key));
+                if (declarations != null) {\n                    java.util.Iterator<String> keys = declarations.keys();\n                    while (keys.hasNext()) { String key = keys.next(); values.put(key, declarations.optString(key)); }\n                }
             }
         }
         JSONObject inline = attrs == null ? null : parseInline(attrs.optString("style", ""));
-        if (inline != null) for (String key : inline.keySet()) values.put(key, inline.optString(key));
+        if (inline != null) {\n            java.util.Iterator<String> keys = inline.keys();\n            while (keys.hasNext()) { String key = keys.next(); values.put(key, inline.optString(key)); }\n        }
         JSONObject style = new JSONObject(); for (Map.Entry<String,String> entry : values.entrySet()) style.put(entry.getKey(), entry.getValue());
         JSONObject result = new JSONObject().put("tag", tag).put("style", style);
         JSONArray children = node.optJSONArray("children"), output = new JSONArray();
