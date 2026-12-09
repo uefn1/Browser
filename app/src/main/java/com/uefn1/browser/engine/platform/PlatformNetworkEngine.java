@@ -66,7 +66,12 @@ public final class PlatformNetworkEngine implements NetworkEngine {
                         }
                     }
                 }
-                java.util.Map<String,String> responseHeaders = new java.util.HashMap<>();\n                for (Map.Entry<String, java.util.List<String>> entry : connection.getHeaderFields().entrySet()) {\n                    if (entry.getKey() != null && entry.getValue() != null && !entry.getValue().isEmpty())\n                        responseHeaders.put(entry.getKey(), String.join(", ", entry.getValue()));\n                }\n                return new NetworkResponse(status, responseHeaders, out.toByteArray());
+                java.util.Map<String,String> responseHeaders = new java.util.HashMap<>();
+                for (Map.Entry<String, java.util.List<String>> entry : connection.getHeaderFields().entrySet()) {
+                    if (entry.getKey() != null && entry.getValue() != null && !entry.getValue().isEmpty())
+                        responseHeaders.put(entry.getKey(), String.join(", ", entry.getValue()));
+                }
+                return new NetworkResponse(status, responseHeaders, out.toByteArray());
             } catch (Exception e) { throw new java.util.concurrent.CompletionException(e); }
             finally { if (connection != null) connection.disconnect(); }
         }, io);
