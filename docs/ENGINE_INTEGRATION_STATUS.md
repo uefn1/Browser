@@ -2,48 +2,55 @@
 
 Updated: 2026-12-09
 
-This document distinguishes registered adapter contracts from engines whose upstream native runtimes are actually packaged and executable.
+This status separates registered contracts, source implementations, packaged native libraries, and verified Android runtime execution.
 
-## Connected in the Android application
+## Application and service wiring
 
-- `BrowserApplication` owns the process-wide `EngineRegistry` and `EngineManager`.
-- `EngineBootstrap` registers V8, JavaScriptCore, and SpiderMonkey adapters at startup.
-- Native JavaScript adapters have a common JNI boundary, serialized string input/output, a per-engine single-thread executor, runtime-handle ownership, timeout/error mapping, and shutdown handling.
-- A missing native shared library causes that adapter's initialization to fail independently. It does not prevent the browser application from starting or other adapters from initializing.
-- Typed domain contracts have been added for HTML parsing, CSS parsing, style resolution, layout, graphics, network, image decoding, media, font shaping, and WebAssembly.
+- BrowserApplication creates the process-wide registry and manager.
+- EngineBootstrap registers the three JavaScript adapters and initial platform/domain adapters.
+- EngineManager.getReadyEngine(type, domain) exposes typed ready engines.
+- BrowserEnginePipeline connects network fetch to HTML parsing and CSS parsing to style resolution and layout using immutable JSON snapshots and generation IDs.
+- Initialization failures are isolated per adapter.
 
-## Not yet integrated as executable engines
+## Domain engines currently implemented
 
-| Engine | Current state | Remaining work |
+| Domain | Implementation | Known limits |
 |---|---|---|
-| V8 | Adapter registered; JNI contract defined | Run pinned Android ARM64 V8 build, link `libbrowser_v8.so`, implement JNI against V8 Platform/Isolate/Context, package and test on Android |
-| JavaScriptCore | Adapter registered; JNI contract defined | Build/link JavaScriptCore for Android ARM64 and implement JNI |
-| SpiderMonkey | Adapter registered; JNI contract defined | Build/link SpiderMonkey for Android ARM64 and implement JNI |
-| HTML parser | Typed streaming contract | Select/build parser implementation and connect DOM tree builder |
-| CSS parser | Typed contract | Select/build CSS parser and AST representation |
-| Style resolver | Typed contract | Implement cascade, inheritance, computed styles and invalidation |
-| Layout | Typed contract | Implement layout tree and algorithms |
-| Graphics | Typed Surface contract | Implement display list, compositor and GPU backend |
-| Network | Typed request/response contract | Implement HTTP/TLS/cache/cookie policy and streaming/cancellation |
-| Image decoder | Typed bounded decode contract | Integrate format decoders and allocation limits |
-| Media | Typed inspection contract | Integrate Android codec/media pipeline |
-| Font | Typed shaping contract | Integrate font loading and shaping |
-| WebAssembly | Typed instantiation contract | Integrate a WASM runtime and sandbox/resource limits |
+| HTML parser | jsoup-based streaming input and bounded DOM JSON snapshot | Not a complete browser DOM/script integration |
+| CSS parser | Rule/declaration parser | Limited selector subset; at-rules and full CSS syntax not supported |
+| Style resolver | Basic tag/class/id/inline cascade | Not full CSS cascade, pseudo selectors or invalidation |
+| Layout | Initial block-flow layout | No Flexbox/Grid/full inline formatting |
+| Graphics | Android Canvas display-list backend | CPU renderer, no GPU/Vulkan compositor |
+| Network | HTTP(S) fetch, timeouts and body-size cap | No integrated browser cookie/cache/HTTP3 policy or streaming cancellation |
+| Image | Bounded BitmapFactory decoding | Full format/color-management conformance not verified |
+| Media | Android metadata inspection | Playback/decoder pipeline not connected |
+| Font | Android Paint measurement | Not full OpenType shaping/bidi/fallback |
+| WebAssembly | Interface only | No runtime implementation |
 
-## Important runtime boundary
+## JavaScript engines
 
-The current page renderer remains Android WebView. Its JavaScript runtime is managed internally by the platform WebView and is not routed through these new adapters. Registering the V8/JSC/SpiderMonkey adapters does not replace WebView's JavaScript engine.
+| Engine | Code in repository | Native runtime status |
+|---|---|---|
+| V8 | Java Adapter, JNI C++ Isolate/Context bridge source, optional CMake target, pinned source-build workflow | SDK artifact has not been built/verified; libbrowser_v8.so not confirmed in APK |
+| JavaScriptCore | Adapter, JNI C API bridge source, CMake target, Android JSC AAR dependency | APK build/runtime load and evaluation smoke test not yet confirmed |
+| SpiderMonkey | Adapter and pinned Android ARM64 build workflow | First workflow run failed before a job was created; no packaged library or JNI bridge |
 
-The three native JavaScript adapters remain unavailable until their matching shared libraries and JNI implementations are included. In particular, the separate V8 source-build workflow creates a static V8 SDK artifact; it does not by itself create the `browser_v8` JNI shared library.
+The JSC dependency is the React Native Community prebuilt JavaScriptCore Android package. Mozilla's official build documentation describes Android aarch64 SpiderMonkey builds using the GeckoView Android bootstrap and aarch64-linux-android target. The repository workflow follows that route but still needs a successful run.
 
-## Next gates
+## Browser rendering boundary
 
-1. Build and verify the pinned V8 SDK artifact.
-2. Add the V8 JNI/CMake shared library and a native evaluation smoke test.
-3. Add Android ARM64 JSC and SpiderMonkey build pipelines and JNI implementations.
-4. Add lifecycle, registry, selector, timeout, cancellation, and fallback unit tests.
-5. Implement concrete non-JavaScript engines behind the typed domain contracts.
-6. Route browser navigation, script execution and rendering through the new engine services instead of WebView.
-7. Add benchmark profiles and only then enable measured AUTO selection.
+The UI still renders pages using Android WebView. The new pipeline provides independent fetch/parse/style/layout services but has not replaced WebView rendering. WebView's internal JavaScript runtime is not routed through the registered adapters.
 
-No engine should be marked fully integrated until its binary is packaged and its Android runtime tests pass.
+## Important missing requirements
+
+- JS event loop, Promise microtask checkpoints, Web APIs, DOM bindings and Workers
+- Real SpiderMonkey JSAPI/JNI bridge and a successful Android ARM64 SDK artifact
+- V8 SDK artifact, final JNI shared library packaging and runtime smoke test
+- JSC runtime smoke test and confirmation of packaged ABI symbols
+- WebAssembly runtime
+- Full CSS/layout conformance and GPU compositor
+- Cookie/cache/TLS policy integration and network cancellation
+- Lifecycle, registry, selection, cancellation, timeout, fallback and domain contract tests
+- Device-specific benchmark records and measured AUTO selection
+
+No engine is considered fully integrated until its binary is packaged and Android runtime tests pass.
