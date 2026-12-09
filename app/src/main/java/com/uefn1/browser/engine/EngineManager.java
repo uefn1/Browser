@@ -71,6 +71,16 @@ public final class EngineManager implements AutoCloseable {
         }
     }
 
+    /** Returns a ready typed adapter for a domain; never returns an uninitialized provider. */
+    public <T extends EngineAdapter> T getReadyEngine(Class<T> type, EngineDomain domain) {
+        if (closed) throw new IllegalStateException("EngineManager is closed");
+        for (EngineAdapter adapter : registry.all()) {
+            if (adapter.isReady() && adapter.describe().getDomain() == domain && type.isInstance(adapter))
+                return type.cast(adapter);
+        }
+        throw new IllegalStateException("No ready engine for domain " + domain + " and type " + type.getSimpleName());
+    }
+
     @Override public void close() {
         if (closed) return;
         closed = true;
