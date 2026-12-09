@@ -57,9 +57,16 @@ jstring ToJavaString(JNIEnv* env,const std::string& s) {
     std::vector<jchar> out;
     for(size_t i=0;i<s.size();) {
         uint32_t cp=(unsigned char)s[i++];
-        if(cp>=0xF0) cp=((cp&7)<<18)|(((unsigned char)s[i++]&63)<<12)|(((unsigned char)s[i++]&63)<<6)|((unsigned char)s[i++]&63);
-        else if(cp>=0xE0) cp=((cp&15)<<12)|(((unsigned char)s[i++]&63)<<6)|((unsigned char)s[i++]&63);
-        else if(cp>=0xC0) cp=((cp&31)<<6)|((unsigned char)s[i++]&63);
+        if(cp>=0xF0) {
+            uint32_t b2=(unsigned char)s[i++], b3=(unsigned char)s[i++], b4=(unsigned char)s[i++];
+            cp=((cp&7)<<18)|((b2&63)<<12)|((b3&63)<<6)|(b4&63);
+        } else if(cp>=0xE0) {
+            uint32_t b2=(unsigned char)s[i++], b3=(unsigned char)s[i++];
+            cp=((cp&15)<<12)|((b2&63)<<6)|(b3&63);
+        } else if(cp>=0xC0) {
+            uint32_t b2=(unsigned char)s[i++];
+            cp=((cp&31)<<6)|(b2&63);
+        }
         if(cp<=0xFFFF) out.push_back((jchar)cp);
         else { cp-=0x10000; out.push_back((jchar)(0xD800+(cp>>10))); out.push_back((jchar)(0xDC00+(cp&1023))); }
     }
