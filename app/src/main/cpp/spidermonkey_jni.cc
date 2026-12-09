@@ -13,6 +13,8 @@
 #include <js/Conversions.h>
 
 #include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <cstdint>
 #include <string>
 #include <thread>
@@ -125,11 +127,17 @@ Java_com_uefn1_browser_engine_SpiderMonkeyEngineAdapter_evaluate(
     Deadline deadline{std::chrono::steady_clock::now() +
             std::chrono::milliseconds(timeoutMs > 0 ? timeoutMs : 30000), false};
     JS_SetContextPrivate(cx, &deadline);
+    std::mutex watchdogMutex;
+    std::condition_variable watchdogCv;
+    bool finished = false;
     std::thread watchdog;
     if (timeoutMs > 0) {
-        watchdog = std::thread([cx, timeoutMs] {
-            std::this_thread::sleep_for(std::chrono::milliseconds(timeoutMs));
-            JS_RequestInterruptCallback(cx);
+        watchdog = std::thread([&] {
+            std::unique_lock<std::mutex> lock(watchdogMutex);
+            if (!watchdogCv.wait_for(lock, std::chrono::milliseconds(timeoutMs),
+                    [&] { return finished; })) {
+                JS_RequestInterruptCallback(cx);
+            }
         });
     }
     std::string output;
@@ -153,6 +161,11 @@ Java_com_uefn1_browser_engine_SpiderMonkeyEngineAdapter_evaluate(
             }
         }
     }
+    {
+        std::lock_guard<std::mutex> lock(watchdogMutex);
+        finished = true;
+    }
+    watchdogCv.notify_all();
     if (watchdog.joinable()) watchdog.join();
     const bool timedOut = deadline.timedOut;
     JS_SetContextPrivate(cx, nullptr);
