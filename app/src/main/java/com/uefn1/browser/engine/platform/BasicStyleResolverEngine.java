@@ -85,7 +85,7 @@ public final class BasicStyleResolverEngine implements StyleResolverEngine {
         result.put("children", output);
         return result;
     }
-    private static JSONObject parseInline(String style) {
+    private static JSONObject parseInline(String style) throws org.json.JSONException {
         JSONObject result = new JSONObject();
         for (String part : style.split(";")) {
             int colon = part.indexOf(':');
