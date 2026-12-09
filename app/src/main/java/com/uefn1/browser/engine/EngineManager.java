@@ -3,6 +3,8 @@ package com.uefn1.browser.engine;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.Collections;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutorService;
@@ -14,6 +16,7 @@ public final class EngineManager implements AutoCloseable {
     private final EngineSelector selector;
     private final ExecutorService lifecycleExecutor;
     private volatile boolean closed;
+    private volatile Map<String, Long> performanceScores = Collections.emptyMap();
 
     public EngineManager(EngineRegistry registry) {
         if (registry == null) throw new IllegalArgumentException("registry required");
@@ -58,7 +61,7 @@ public final class EngineManager implements AutoCloseable {
             boolean allowFallback) {
         if (closed) throw new IllegalStateException("EngineManager is closed");
         EngineSelector.Selection selection = selector.select(registry, domain, request,
-                abi, androidApi, mode, pinnedId, allowFallback);
+                abi, androidApi, mode, pinnedId, allowFallback, performanceScores);
         if (selection.getAdapter() == null) {
             return CompletableFuture.completedFuture(EngineResult.failure(
                     EngineResult.Status.UNSUPPORTED, selection.getReason(), 0));
@@ -69,6 +72,12 @@ public final class EngineManager implements AutoCloseable {
             return CompletableFuture.completedFuture(EngineResult.failure(
                     EngineResult.Status.ERROR, error.toString(), 0));
         }
+    }
+
+    /** Replace the AUTO profile only with successfully measured positive latency samples. */
+    public void setPerformanceScores(Map<String, Long> scores) {
+        if (scores == null) { performanceScores = Collections.emptyMap(); return; }
+        performanceScores = Collections.unmodifiableMap(new java.util.HashMap<>(scores));
     }
 
     /** Returns a ready typed adapter for a domain; never returns an uninitialized provider. */
