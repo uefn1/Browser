@@ -8,6 +8,7 @@ public interface NetworkEngine extends EngineAdapter {
     CompletionStage<NetworkResponse> fetch(NetworkRequest request);
     default void beginNavigation(long navigationId) { }
     default void cancel(long navigationId) { }
+    default void endNavigation(long navigationId) { }
     final class NetworkRequest {
         public final String url, method;
         public final Map<String, String> headers;
