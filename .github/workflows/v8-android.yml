@@ -78,8 +78,16 @@ jobs:
           target_os = ["android"]
           EOF
           gclient sync --no-history --jobs=16
+          # V8's standalone DEPS may not materialize Chromium's prebuilt
+          # compiler until hooks are explicitly run.
+          gclient runhooks --force
           test -f "$DEPOT_TOOLS_DIR/python3_bin_reldir.txt"
           git -C v8 rev-parse HEAD | grep -Fx "$V8_COMMIT"
+          test -x v8/third_party/llvm-build/Release+Asserts/bin/clang++ || {
+            echo "Chromium Clang hook did not provision the pinned compiler."
+            find v8/third_party/llvm-build -maxdepth 5 -type f -name clang++ -print 2>/dev/null | head -30 || true
+            exit 1
+          }
 
       - name: Install pinned Android NDK
         shell: bash
