@@ -4,7 +4,7 @@
 #include <v8.h>
 
 #include <atomic>
-#include <chrono>
+#include <chrono>\n#include <cstdint>\n#include <stdexcept>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
