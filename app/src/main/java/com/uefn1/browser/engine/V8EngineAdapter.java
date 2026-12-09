@@ -15,7 +15,7 @@ public final class V8EngineAdapter extends NativeJavaScriptEngineAdapter {
         CAPS = Collections.unmodifiableSet(caps);
     }
     public V8EngineAdapter() {
-        super(new EngineDescriptor("v8", "Google V8", "pinned-source-pending-native-build",
+        super(new EngineDescriptor("v8", "Google V8", "89da89877128f3f42d4d44cd40779e0973588448",
                 EngineDomain.JAVASCRIPT, CAPS, Collections.singleton("arm64-v8a"),
                 Collections.singleton(ExecutionMode.JIT), 26), "browser_v8");
     }
