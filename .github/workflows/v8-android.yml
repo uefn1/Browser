@@ -33,7 +33,7 @@ jobs:
           path: |
             ${{ runner.temp }}/v8-work
             ${{ runner.temp }}/depot_tools
-          key: v8-android-arm64-${{ runner.os }}-${{ env.V8_COMMIT }}
+          key: v8-android-arm64-${{ runner.os }}-${{ env.V8_COMMIT }}-ndk27-v2
           restore-keys: |
             v8-android-arm64-${{ runner.os }}-
 
@@ -82,16 +82,24 @@ jobs:
           command -v python3
           test -f "$DEPOT_TOOLS_DIR/python3_bin_reldir.txt"
 
+      - name: Install matching Android NDK
+        uses: android-actions/setup-android@v3
+        with:
+          ndk-version: 27.2.12479018
+
       - name: Generate Android ARM64 build
         working-directory: ${{ runner.temp }}/v8-work/v8
         run: |
           set -euo pipefail
+          export ANDROID_NDK_ROOT="${ANDROID_HOME}/ndk/27.2.12479018"
+          export ANDROID_NDK_HOME="$ANDROID_NDK_ROOT"
+          test -x "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++"
+          rm -rf out.gn/android_arm64.release
           gn gen out.gn/android_arm64.release --args='
             is_debug=false
             target_os="android"
             target_cpu="arm64"
             v8_target_cpu="arm64"
-            android_ndk_root="/usr/local/lib/android/sdk/ndk/27.2.12479018"
             is_component_build=false
             v8_monolithic=true
             v8_use_external_startup_data=false
