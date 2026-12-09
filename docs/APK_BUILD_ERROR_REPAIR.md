@@ -1,215 +1,167 @@
-# APKビルドエラー修正手順
+# APKビルドエラー修正と再設計
+# APK Build Failure Repair and Pipeline Redesign
 
-最終更新: 2026-12-10
+最終更新 / Last updated: 2026-12-10
 
-## 1. 目的と前提
+## 1. 目的 / Purpose
 
-この手順は、Android APKビルド時に発生したV8 SDK生成エラーおよびネイティブリンクエラーを切り分け、再発を防止するためのもの。
+この文書は、Android ARM64向けBrowser APKのビルド失敗、SDKの取り違え、ネイティブリンク不整合、成果物の検証不足を記録する。
+This document records Android ARM64 Browser APK build failures, SDK selection races, native-link compatibility risks, and artifact verification gaps.
 
-必須条件:
+必須条件 / Requirements:
 
-- Androidアプリは**1つ בלבד**とする。V8、JavaScriptCore、SpiderMonkeyは同じアプリ内のネイティブライブラリとして同梱する。
-- ABIは現行構成では `arm64-v8a` を対象とする。
-- V8 SDKとAPK側でAndroid NDKのバージョンを一致させる。
-- 部分的なエンジン構成でAPKを成功扱いにしない。
-- エミュレーターによるテストは実施しない。ビルド・パッケージ検証と実機検証を区別する。
-- APKの生成、全エンジンの同梱、Releaseへのアップロードを個別に検証する。
+- Androidアプリは1つだけとする。V8、JavaScriptCore、SpiderMonkeyは同じアプリAPKに含める。
+- ABIは `arm64-v8a` とする。
+- APKのNDKは `27.2.12479018` に固定し、V8 SDKのNDK metadataと照合する。
+- SDKのrevision、workflow run ID、ファイルSHA-256を記録する。
+- SDK検証、APKビルド、APK検証を別々の状態として管理する。
+- 一部のエンジンが欠けたAPKを成功扱いにしない。
+- エミュレーターによるテストは行わない。APKパッケージ検査と実機動作検査を区別する。
+- ビルド成功を確認するまでは、修正完了や完全統合済みと表現しない。
 
-## 2. 発生したエラーと原因
+- There must be exactly one Android application. V8, JavaScriptCore, and SpiderMonkey are packaged in the same APK.
+- The target ABI is `arm64-v8a`.
+- The APK uses Android NDK `27.2.12479018`; the V8 SDK metadata must match it.
+- Record SDK revisions, workflow run IDs, and SHA-256 hashes.
+- Manage SDK validation, APK compilation, and APK verification as separate states.
+- An APK missing any required engine library must never be treated as successful.
+- Do not run emulator tests. Distinguish APK package inspection from device runtime testing.
+- Do not claim completion or full integration until a successful build is confirmed.
 
-### 2.1 Android SDKのlegacy packageエラー
+## 2. 過去に確認した失敗 / Previously Observed Failures
 
-過去のログ:
+### 2.1 Android SDK command-line tools / Android SDKコマンドラインツール
 
-```text
-sdkmanager tools
-Warning: Failed to find package 'tools'
-Error: sdkmanager failed with exit code 1
-```
+過去のログには、legacy package `tools` の導入失敗と、ライセンス処理中の `Broken pipe` が記録されている。
+Previous logs recorded a failed installation of the legacy `tools` package and a `Broken pipe` during license acceptance.
 
-原因:
+原因として確認できたこと:
+- `android-actions/setup-android@v3` の経路で、現在のSDK repositoryにないlegacy package `tools` が要求された実行があった。
+- `yes | sdkmanager --licenses` は、sdkmanagerが入力を読み終えて先に終了すると、yes側がSIGPIPEになることがある。
+- パイプ全体の終了コードだけを確認すると、sdkmanager自身の終了状態を誤判定する可能性がある。
 
-- `android-actions/setup-android@v3` の実行経路で、現在のSDKリポジトリに存在しないlegacy package `tools` の導入が試みられた。
-- この段階ではV8のコンパイルは開始されていない。
+対策:
+- V8 workflowではlegacy packageを要求するsetup経路を使わず、SDK内のsdkmanagerでNDKを導入する。
+- ライセンス処理では `PIPESTATUS[1]` を確認し、sdkmanager自身の終了コードを判定する。
+- sdkmanager、NDK、clang++の実体を検査する。
 
-対応方針:
+### 2.2 V8 native link failure / V8ネイティブリンク失敗
 
-- このV8ワークフローではlegacy package `tools` を要求するセットアップ経路を使わない。
-- 既存のAndroid SDKに含まれる `sdkmanager` を直接使用して必要なNDKを導入する。
-- SDKルート、sdkmanager、NDKの実体を検査してから次のステップへ進む。
-
-現在のワークフローに実装済みの方式:
-
-```bash
-set -euo pipefail
-SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print | sort -V | tail -1)"
-test -x "$SDKMANAGER"
-
-yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
-"$SDKMANAGER" --sdk_root="$SDK_ROOT" "ndk;27.2.12479018"
-
-NDK_ROOT="$SDK_ROOT/ndk/27.2.12479018"
-test -x "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++"
-
-echo "ANDROID_NDK_ROOT=$NDK_ROOT" >> "$GITHUB_ENV"
-echo "ANDROID_NDK_HOME=$NDK_ROOT" >> "$GITHUB_ENV"
-```
-
-確認事項:
-
-- `ANDROID_HOME` が存在しない場合のフォールバック先が実在すること。
-- `cmdline-tools` 配下から取得したsdkmanagerが実行可能であること。
-- NDKのclang++が存在し、バージョン表示に成功すること。
-- ライセンス同意やNDK導入に失敗した場合は、後続処理へ進まず失敗させること。
-
-### 2.2 V8とAPK側リンカーのRelocation不一致
-
-過去のログ:
-
+過去のリンクログ:
 ```text
 ld.lld: error: unknown relocation (315)
 against symbol typeinfo for icu_78::...
 clang++: error: linker command failed
-ninja: build stopped: subcommand failed.
 ```
 
-原因の整理:
+確認できている事実:
+- V8の静的アーカイブをAPK側のLLDでリンクする段階で、unknown relocationが発生した。
+- 過去のGN引数 `android_ndk_root` は有効なGN引数ではなかった。
+- キャッシュされた古い出力が再利用され、意図したツールチェーンで再コンパイルされたか確認できない状態があった。
+- NDKの環境変数を設定したことだけでは、実際のコンパイルコマンドとリンクコマンドがそのNDKを使った証拠にならない。
 
-- V8の静的ライブラリ内のオブジェクトをAPK側のリンカーが処理できず、リンクに失敗した。
-- 以前のGN引数 `android_ndk_root` はV8側で有効な引数として認識されていなかった。
-- ビルドキャッシュから古い生成物が復元され、意図したNDKでの再コンパイルになっていない可能性があった。
-- したがって、NDKの環境変数を設定しただけでは同一ツールチェーンでのビルドを保証できない。
+現在の対策:
+- V8 workflowでNDK `27.2.12479018` を明示的に導入する。
+- GNにNDK LLVM pathを渡し、生成されたcompile commandを検査する。
+- V8のGN output directoryを削除してから生成し直す。
+- V8 SDKにV8 commit、NDK version、Clang version、GN argumentsを保存する。
+- APK側でもGradleの `ndkVersion` を同じ値に固定する。
 
-対応方針:
+重要な未解決事項:
+- これらはツールチェーンの取り違えを検出・抑止する対策であり、unknown relocation (315) の根本原因を証明したものではない。
+- V8のcompile commandだけでなく、archive内のobject、V8側のlink command、APK側のLLD version、最初に失敗したsymbol/objectを比較する必要がある。
+- APKのnative linkが成功するまでは、この問題を解決済みとしない。
 
-1. V8ビルドで使用するNDKを明示的に導入する。
-2. V8のGN設定でNDK内のLLVM/Clangパスを指定する。
-3. GN生成物のコンパイルコマンドに、指定したNDKのclang++が使われていることを検査する。
-4. V8の出力ディレクトリを削除してクリーンビルドする。
-5. 生成された静的ライブラリをAPK側のリンカーでリンクできるか確認する。
-6. 失敗した場合は、エラーを出したオブジェクト/アーカイブとツールチェーン情報を保存して原因を絞る。
+### 2.3 Stale SDK artifact / 古いSDK成果物の取得
 
-現在のワークフローに実装済みのGN設定例:
-
-```bash
-NDK_LLVM="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64"
-
-rm -rf out.gn/android_arm64.release
-
-GN_ARGS="$(cat <<EOF
-is_debug=false
-target_os="android"
-target_cpu="arm64"
-v8_target_cpu="arm64"
-is_component_build=false
-v8_monolithic=true
-v8_use_external_startup_data=false
-symbol_level=0
-clang_base_path="$NDK_LLVM"
-clang_use_chrome_plugins=false
-EOF
-)"
-
-gn gen out.gn/android_arm64.release --args="$GN_ARGS"
-```
-
-GN生成後の検査:
-
-```bash
-grep -F "$NDK_LLVM" out.gn/android_arm64.release/args.gn
-
-ninja -C out.gn/android_arm64.release -t commands v8_monolith \
-  > out.gn/android_arm64.release/compile-commands.txt
-
-grep -F "$NDK_LLVM/bin/clang++" \
-  out.gn/android_arm64.release/compile-commands.txt >/dev/null
-```
-
-注意:
-
-- GN引数名を推測して追加しない。必ず `gn args <out-dir> --list` で有効性を確認する。
-- `clang_base_path` の指定だけで、リンク時の全ツールチェーン整合性が保証されたと判断しない。
-- compile command、link command、NDK/Clangバージョン、V8コミットを記録する。
-- Relocationエラーが続く場合、エラーに出たオブジェクトを特定し、V8側のコンパイラ・リンカー・ターゲット設定とAPK側NDK/CMake設定を比較する。
-- 原因を確認せずに警告抑制、リンクエラー無視、該当ライブラリ除外を行わない。
-
-### 2.3 キャッシュによる古いV8生成物の再利用
-
-確認された兆候:
+過去のAPK workflowは、mainへのpush直後に最新の成功済みV8 artifactを検索していた。新しいV8 buildが実行中の場合、以前の成功runから古いSDKを取得し、次のエラーで停止した。
+The APK workflow previously searched for the latest successful V8 artifact immediately after a push. If a newer V8 build was still running, it could download an older SDK and stop with this error:
 
 ```text
-ninja: no work to do.
+cat: app/src/main/cpp/third_party/v8/NDK_VERSION: No such file or directory
 ```
 
-これは単独では異常ではないが、NDKやGN設定を変更した直後に表示された場合、意図した再ビルドが行われていない可能性がある。
+これはSDK検査の誤りではなく、artifact選択とworkflow起動順序の問題だった。
+This was an artifact selection and workflow ordering problem, not a reason to weaken SDK validation.
 
-対応:
+現在の対策:
+- 通常のmain pushでもAPK workflowを起動する。SDK workflow定義ファイルだけの変更ではpush起動を抑止する。
+- V8またはSpiderMonkey workflowが完了した場合も、workflow_runからAPK workflowを起動する。
+- workflow_runではイベント元workflowの正確なrun IDを使う。
+- もう一方のSDKはmain branchの成功済みrunから取得し、Rust validatorが固定revisionとmetadataを照合する。
+- 古いartifactや不完全なartifactは検証で停止させる。検査を省略して続行しない。
 
-- NDKまたは主要なGN設定を変更した場合はV8出力ディレクトリを削除する。
-- キャッシュキーにV8コミットとNDK世代を含める。
-- 古いキャッシュは復元キーで利用しても、コンパイル出力をそのまま信用しない。
-- SDKにV8コミット、NDKバージョン、Clangバージョン、GN引数を保存する。
+## 3. ビルド状態管理 / Typed Build State Management
 
-## 3. V8 SDKのビルド手順
+ビルド工程の状態管理にRustを導入した。Androidアプリ本体は従来どおりGradle、CMake、Android NDKでコンパイルする。RustはCIのオーケストレーション、入力検査、状態遷移、ハッシュ記録、APK検査を担当する。Rustを導入しただけでC++ compilerやGradleを置き換えるものではない。
+Rust is used for CI orchestration, input validation, state transitions, hashing, and APK inspection. Android application and native code compilation remain on Gradle, CMake, and the Android NDK. Rust does not replace the C++ compiler or Gradle.
 
-1. Ubuntuランナーで依存パッケージを導入する。
-2. depot_toolsを取得またはキャッシュから復元する。
-3. 指定コミットのV8ソースをチェックアウトする。
-4. `gclient sync --no-history --jobs=16` で依存ソースを同期する。
-5. Android NDK 27.2.12479018を導入する。
-6. NDKのclang++が利用可能であることを確認する。
-7. V8のGN出力ディレクトリを削除する。
-8. Android ARM64向けにGNを生成する。
-9. compile commandに指定NDKのclang++が含まれることを検証する。
-10. `ninja -j"$(nproc)" v8_monolith` でビルドする。
-11. `libv8_monolith.a` とヘッダーをSDKディレクトリに配置する。
-12. V8コミット、NDKバージョン、Clangバージョン、GN引数をSDKに保存する。
-13. SDK artifactをアップロードする。
+状態遷移 / State transitions:
 
-生成物の最低限の検査:
+```text
+SDK artifacts downloaded
+        |
+        v
+SDK_VALIDATED
+  - pinned V8 and Firefox revisions
+  - V8 NDK version and Clang metadata
+  - required headers and libraries
+  - SHA-256 for every SDK file
+  - source workflow run IDs
+        |
+        v
+APK_BUILT
+  - Gradle Debug build
+  - Gradle Release build
+  - both APK files exist
+        |
+        v
+APK_VERIFIED
+  - one application package per build type
+  - required ARM64 JSC, V8, SpiderMonkey JNI libraries
+  - at least one libmozjs shared library
+        |
+        v
+Artifact upload and Release publication
+```
 
+Rust tool:
+- Source: `tools/build-orchestrator/src/main.rs`
+- Manifest: `tools/build-orchestrator/Cargo.toml`
+- State record: `build-state.txt`
+- SDK hash records are stored as `sha256.<path>=<hash>`.
+- A command refuses to run if the previous state is not the exact expected state.
+- The state record includes repository commit, SDK workflow run IDs, ABI, NDK version, Clang metadata, source revisions, and SDK hashes.
+
+Commands:
 ```bash
-test -s out.gn/android_arm64.release/obj/libv8_monolith.a
-test -s dist/v8-android-arm64/include/v8.h
-test -s dist/v8-android-arm64/lib/arm64-v8a/libv8_monolith.a
+cargo fmt --manifest-path tools/build-orchestrator/Cargo.toml
+cargo clippy --manifest-path tools/build-orchestrator/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path tools/build-orchestrator/Cargo.toml --all-targets
+cargo run --manifest-path tools/build-orchestrator/Cargo.toml -- check-docs
+cargo run --release --manifest-path tools/build-orchestrator/Cargo.toml -- validate-sdks
+cargo run --release --manifest-path tools/build-orchestrator/Cargo.toml -- build-apks
+cargo run --release --manifest-path tools/build-orchestrator/Cargo.toml -- verify-apks
 ```
 
-## 4. APK側のSDK取得と検査
+## 4. SDK and toolchain invariants / SDKとツールチェーンの固定条件
 
-APKワークフローは、V8 SDKビルドの成功完了イベントを起点として実行する。mainへの通常pushだけではAPKビルドを開始せず、V8ビルドが完了する前に古い成功済みV8 SDKを取得する競合を防ぐ。workflow_runイベントでは検索で「最新成功run」を推測せず、イベント元のV8 run IDをそのままartifact取得に使用する。タグpushと手動実行では、成功済みV8 runから取得する。SpiderMonkey SDKは成功済みの最新runから取得し、必須ヘッダー・共有ライブラリを検証する。
+| Item | Required value or check |
+|---|---|
+| Android ABI | `arm64-v8a` |
+| Android NDK | `27.2.12479018` |
+| V8 revision | `89da89877128f3f42d4d44cd40779e0973588448` |
+| SpiderMonkey revision | `79ef9b8f93e4522d4c0984b37e54ece74c0795d4` |
+| V8 library | `libv8_monolith.a` |
+| SpiderMonkey library | `libmozjs*.so` |
+| JavaScriptCore | Gradle dependency and `libjsc.so` |
+| APK app identity | One applicationId: `com.uefn1.browser` |
 
-V8 SDKについて確認する項目:
+V8 SDK and APK build use the pinned NDK version. SpiderMonkey is built by Mozilla's own build system and toolchain bootstrap; its exact compiler provenance must be treated separately unless the workflow explicitly exports and validates it. Do not claim that all engine SDKs were built with an identical compiler merely because they target the same ABI.
 
-- `include/v8.h` が存在する。
-- `lib/arm64-v8a/libv8_monolith.a` が存在する。
-- SDK内の `V8_COMMIT` が指定コミットと一致する。
-- `NDK_VERSION` が `27.2.12479018` と一致する。
-- `NDK_CLANG_VERSION` が存在する。
+## 5. APK verification / APK検証
 
-SpiderMonkey SDKについて確認する項目:
-
-- `include/jsapi.h` が存在する。
-- 生成ヘッダー `include/js-config.h` が存在する。
-- `lib/arm64-v8a/` に `libmozjs*.so` が存在する。
-- `js-config.h` がSDK内の別階層にある場合、APK側で所定位置へ正規化する。
-
-JSCについても、Gradle依存関係とJNIライブラリの双方がAPKに含まれることを検査する。
-
-SDKが1つでも欠けている場合はAPKのビルドを開始しない。部分構成APKを正常成果物としてReleaseに公開しない。
-
-## 5. APKのビルドとパッケージ検査
-
-ビルド:
-
-```bash
-WORKERS="$(nproc)"
-gradle --no-daemon --parallel --build-cache \
-  --max-workers="$WORKERS" --stacktrace \
-  :app:assembleDebug :app:assembleRelease
-```
-
-APKに必要なネイティブライブラリ:
+The Rust verifier inspects both APK ZIP directories and requires these files in each APK:
 
 ```text
 lib/arm64-v8a/libbrowser_jsc.so
@@ -219,134 +171,59 @@ lib/arm64-v8a/libbrowser_spidermonkey.so
 lib/arm64-v8a/libmozjs*.so
 ```
 
-DebugとReleaseの両方で、上記の全ライブラリが同じアプリAPKに存在することを確認する。
+この検査で証明できるのは、指定ファイルがAPK内のARM64 directoryに存在することまでである。JNIのロード、engine initialization、JavaScript execution、Webページ全体の互換性は証明しない。
+This check proves that the required files are present in the APK's ARM64 directory. It does not prove JNI loading, engine initialization, JavaScript execution, or full web compatibility.
 
-```bash
-for apk in \
-  app/build/outputs/apk/debug/app-debug.apk \
-  app/build/outputs/apk/release/app-release-unsigned.apk
-do
-  test -s "$apk"
-  unzip -l "$apk" | grep -q "lib/arm64-v8a/libbrowser_jsc.so"
-  unzip -l "$apk" | grep -q "lib/arm64-v8a/libjsc.so"
-  unzip -l "$apk" | grep -q "lib/arm64-v8a/libbrowser_v8.so"
-  unzip -l "$apk" | grep -q "lib/arm64-v8a/libbrowser_spidermonkey.so"
-  unzip -l "$apk" | grep -Eq "lib/arm64-v8a/libmozjs[^/]*\.so"
-done
-```
+## 6. Documentation character validation / 文書文字検査
 
-これらの検査はAPK内へのファイル同梱を確認するものであり、Android上でのJNIロードやJavaScript実行成功を証明するものではない。
+`check-docs` はこのMarkdownファイルを読み、日本語のかな・漢字、一般的な日本語句読点、ASCIIの英数字・記号以外の文字を検出して失敗する。これにより、キリル文字、ヘブライ文字などの誤混入をCIで検出する。
+The `check-docs` command scans this Markdown file and rejects characters outside Japanese kana/kanji, common Japanese punctuation, and ASCII English letters, digits, and symbols. This catches accidental Cyrillic, Hebrew, and other unrelated scripts.
 
-## 6. GitHub Actionsの完了条件
+## 7. 検証状況 / Verification Status
 
-次のすべてが成功した場合に限り、APKビルド成功とする。
+この変更で実装したもの:
+- Rust製の状態管理ツールを追加した。
+- SDKのrevision、NDK、Clang metadata、必須ファイルを検査する処理を追加した。
+- SDKファイルのSHA-256とworkflow run IDをbuild-state recordに保存する。
+- SDK検証、APK build、APK検査の順序を状態遷移で制御する。
+- main pushで通常のAPK buildが起動するようworkflow triggerを見直した。
+- V8とSpiderMonkeyのworkflow_run完了時は、イベント元run IDからSDK artifactを取得する。
+- Markdownの日本語・英語文字検査をRust toolとCIに追加した。
 
-- [ ] V8 SDK生成ワークフローが成功している。
-- [ ] SpiderMonkey SDK生成ワークフローが成功している。
-- [ ] APKワークフローが両方の最新成功SDKを取得している。
-- [ ] 全SDKのコミット、NDK、ヘッダー、ライブラリ検査が成功している。
-- [ ] Debug APKとRelease APKのビルドが成功している。
-- [ ] 両APKにJSC、V8、SpiderMonkeyの必要ライブラリが存在する。
-- [ ] APK artifactのアップロードが成功している。
-- [ ] GitHub ReleaseへのAPKアップロードが成功している。
+まだ成功を確認していないもの:
+- Rust orchestratorのGitHub Actions上でのcompile、Clippy、test成功。
+- V8 SDK生成の最後までの成功。
+- SpiderMonkey SDK生成の最後までの成功。
+- V8 static archiveのunknown relocation (315) が解消した状態でのnative link成功。
+- Debug APKとRelease APKの生成、および全engine libraryの同梱。
+- GitHub ReleaseへのAPK公開。
+- Android実機でのJNI load、engine initialization、JavaScript execution。
 
-エミュレーター検証は行わない。実機検証が未実施の場合は「APK生成・同梱検証済み、実機動作未確認」と明記する。
+したがって、現時点の状態は「パイプラインの再設計と検査コードを追加。GitHub Actionsでの再ビルド検証待ち」である。
+The current status is: "Pipeline redesign and validation code added; GitHub Actions rebuild verification is pending."
 
-## 7. 失敗時の調査フロー
+## 8. 失敗時の記録項目 / Failure Record Requirements
 
-```text
-V8 SDK workflow
-  |
-  +-- NDK setup failed
-  |     -> SDK_ROOT / sdkmanager / package repository / licenseを確認
-  |
-  +-- GN generation failed
-  |     -> GN args、V8 revision、NDK pathを確認
-  |
-  +-- Compile failed
-  |     -> compile command、Clang version、対象ABI、依存ソースを確認
-  |
-  +-- SDK packaging failed
-        -> libv8_monolith.a、include、metadataを確認
+失敗ごとに次の情報を残す:
+- workflow name and run ID
+- job name and step name
+- repository commit SHA
+- V8 and SpiderMonkey SDK run IDs
+- first failing command and complete first error
+- NDK, Clang, LLD, CMake, and Gradle versions
+- failing object or library path
+- cache hit/miss and cache key
+- corrective commit SHA
+- whether the retry passed
 
-APK workflow
-  |
-  +-- SDK download/validation failed
-  |     -> 最新成功run、artifact名、SDK metadataを確認
-  |
-  +-- CMake/native link failed
-  |     -> 最初の linker error、対象archive/object、NDK/LLD versionを確認
-  |
-  +-- Gradle failed
-  |     -> 最初の根本エラーとstacktraceを確認
-  |
-  +-- APK verification failed
-  |     -> APK内のABI別ライブラリ一覧を確認
-  |
-  +-- Release upload failed
-        -> artifact、tag、GH_TOKEN権限を確認
-```
+For each failure, record the workflow name and run ID, job and step, repository commit, SDK run IDs, first failing command, full first error, toolchain versions, failing object or library, cache result, corrective commit, and retry result.
 
-調査では、ログの最後のエラーだけでなく、最初に発生したエラーを根本原因として追跡する。失敗したrun ID、commit SHA、job名、最初のエラー、修正内容を記録する。
+## 9. 関連ファイル / Related Files
 
-### 4.1 APKとV8ワークフローの起動順序
-
-発生したログ:
-
-```text
-cat: app/src/main/cpp/third_party/v8/NDK_VERSION: No such file or directory
-Process completed with exit code 1.
-```
-
-原因:
-
-- APKワークフローがmainへのpushで即時起動していた。
-- その時点で新しいV8 SDKビルドはまだ実行中だった。
-- APK側は最新の成功済みV8 runを検索したため、過去のSDK artifact（NDK_VERSIONを含まない旧形式）を取得した。
-- ファイル検査自体は正しく、欠落したメタデータを見逃さず停止していた。
-
-修正:
-
-- mainへの通常pushによるAPKの早期起動を停止。
-- V8 SDKワークフローの成功完了イベントをAPKビルドの起点に変更。
-- workflow_runイベントでは、イベント元のrun IDを使って同じrunのV8 artifactを取得する。
-- SpiderMonkey完了イベント単独ではAPKを起動しない。
-- タグpushと手動実行は従来どおり利用可能とし、手動・タグの場合は成功済みV8 SDKを取得する。
-- SDKメタデータ検査は維持し、古い不完全なSDKを成功扱いにしない。
-
-### 4.2 sdkmanagerライセンス処理のpipefail
-
-V8ワークフローでは `set -euo pipefail` のもとで `yes | sdkmanager --licenses` をそのまま実行すると、sdkmanager側が正常終了してもyesがSIGPIPEで終了し、パイプ全体が失敗扱いになる場合がある。
-
-修正後は `PIPESTATUS[1]` でsdkmanager自身の終了コードを確認し、yes側のSIGPIPEを誤ってビルド失敗と判定しない。
-
-## 8. 現在の対応状況
-
-この文書作成時点でワークフローに反映されている対策:
-
-- [x] V8ビルドでlegacy `setup-android` 経路を避け、sdkmanagerからNDKを導入する。
-- [x] NDK 27.2.12479018のclang++実体を検査する。
-- [x] V8のGN設定にNDK LLVMパスを指定する。
-- [x] V8出力ディレクトリを削除してクリーンビルドする。
-- [x] V8のcompile commandに指定NDKのclang++が含まれるか検査する。
-- [x] APK側でV8とSpiderMonkeyのSDK必須ファイルを検査する。
-- [x] APKに3エンジンのネイティブライブラリが存在するか検査する。
-
-未確認・継続確認が必要な項目:
-
-- [ ] 新しいV8 SDKビルドが最後まで成功し、artifactをアップロードできること。
-- [ ] V8の静的ライブラリがAPK側のLLDでRelocationエラーなくリンクできること。
-- [ ] SpiderMonkeyを含むネイティブリンクとAPK生成が成功すること。
-- [ ] Debug/Release双方の完全な単一APKが生成され、Releaseへ公開されること。
-- [ ] Android実機で各JNIエンジンのロード・初期化・実行を確認すること。
-
-**重要:** ワークフローに修正が存在することと、ビルドが成功したことは別である。成功runとAPK内ライブラリ検査を確認するまでは、修正完了・完全統合済みと表現しない。
-
-## 9. 関連ファイル
-
+- `.github/workflows/android.yml`
 - `.github/workflows/v8-android.yml`
 - `.github/workflows/spidermonkey-android.yml`
-- `.github/workflows/android.yml`
+- `tools/build-orchestrator/Cargo.toml`
+- `tools/build-orchestrator/src/main.rs`
+- `app/build.gradle`
 - `app/src/main/cpp/CMakeLists.txt`
-- `docs/V8_BUILD_PIPELINE.md`
-- `docs/ENGINE_INTEGRATION_STATUS.md`
