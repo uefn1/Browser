@@ -1,11 +1,9 @@
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     env,
     fs::{self, File},
-    io::{Read, Write},
-    path::{Path, PathBuf},
+    io::Read,
+    path::Path,
     process::{Command, Stdio},
 };
 
@@ -13,20 +11,36 @@ const V8_COMMIT: &str = "89da89877128f3f42d4d44cd40779e0973588448";
 const FIREFOX_COMMIT: &str = "79ef9b8f93e4522d4c0984b37e54ece74c0795d4";
 const NDK_VERSION: &str = "27.2.12479018";
 const ABI: &str = "arm64-v8a";
-const STATE_FILE: &str = "build-state.json";
+const STATE_FILE: &str = "build-state.txt";
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
-    Initialized,
     SdkValidated,
     ApkBuilt,
     ApkVerified,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+impl Stage {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::SdkValidated => "sdk_validated",
+            Self::ApkBuilt => "apk_built",
+            Self::ApkVerified => "apk_verified",
+        }
+    }
+
+    fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "sdk_validated" => Ok(Self::SdkValidated),
+            "apk_built" => Ok(Self::ApkBuilt),
+            "apk_verified" => Ok(Self::ApkVerified),
+            _ => Err(format!("Unknown build stage: {value}")),
+        }
+    }
+}
+
+#[derive(Debug)]
 struct BuildState {
-    schema: u32,
     stage: Stage,
     repository_commit: String,
     v8_run_id: String,
@@ -40,24 +54,61 @@ struct BuildState {
 }
 
 impl BuildState {
+    fn write(&self) -> Result<(), String> {
+        let mut lines = vec![
+            "schema=1".to_owned(),
+            format!("stage={}", self.stage.as_str()),
+            format!("repository_commit={}", self.repository_commit),
+            format!("v8_run_id={}", self.v8_run_id),
+            format!("spidermonkey_run_id={}", self.spidermonkey_run_id),
+            format!("abi={}", self.abi),
+            format!("ndk_version={}", self.ndk_version),
+            format!("clang_version={}", self.clang_version.replace('\n', " ")),
+            format!("v8_commit={}", self.v8_commit),
+            format!("firefox_commit={}", self.firefox_commit),
+        ];
+        for (path, hash) in &self.sdk_sha256 {
+            lines.push(format!("sha256.{path}={hash}"));
+        }
+        fs::write(STATE_FILE, lines.join("\n") + "\n")
+            .map_err(|e| format!("Cannot write {STATE_FILE}: {e}"))
+    }
+
     fn read() -> Result<Self, String> {
         let data = fs::read_to_string(STATE_FILE)
             .map_err(|e| format!("Cannot read {STATE_FILE}: {e}"))?;
-        serde_json::from_str(&data).map_err(|e| format!("Invalid {STATE_FILE}: {e}"))
+        let mut fields = BTreeMap::new();
+        let mut hashes = BTreeMap::new();
+        for line in data.lines() {
+            if let Some((key, value)) = line.split_once('=') {
+                if let Some(path) = key.strip_prefix("sha256.") {
+                    hashes.insert(path.to_owned(), value.to_owned());
+                } else {
+                    fields.insert(key.to_owned(), value.to_owned());
+                }
+            }
+        }
+        if fields.get("schema").map(String::as_str) != Some("1") {
+            return Err("Unsupported or missing build-state schema".into());
+        }
+        let get = |key: &str| fields.get(key).cloned().ok_or_else(|| format!("Missing build-state field: {key}"));
+        Ok(Self {
+            stage: Stage::parse(&get("stage")?)?,
+            repository_commit: get("repository_commit")?,
+            v8_run_id: get("v8_run_id")?,
+            spidermonkey_run_id: get("spidermonkey_run_id")?,
+            abi: get("abi")?,
+            ndk_version: get("ndk_version")?,
+            clang_version: get("clang_version")?,
+            v8_commit: get("v8_commit")?,
+            firefox_commit: get("firefox_commit")?,
+            sdk_sha256: hashes,
+        })
     }
 
-    fn write(&self) -> Result<(), String> {
-        let data = serde_json::to_vec_pretty(self)
-            .map_err(|e| format!("Cannot serialize build state: {e}"))?;
-        fs::write(STATE_FILE, data).map_err(|e| format!("Cannot write {STATE_FILE}: {e}"))
-    }
-
-    fn require(&self, expected: Stage) -> Result<(), String> {
+    fn require_stage(&self, expected: Stage) -> Result<(), String> {
         if self.stage != expected {
-            return Err(format!(
-                "Invalid build transition: current stage is {:?}, expected {:?}",
-                self.stage, expected
-            ));
+            return Err(format!("Invalid state transition: current={:?}, required={:?}", self.stage, expected));
         }
         Ok(())
     }
@@ -76,15 +127,14 @@ fn require_file(path: &str) -> Result<(), String> {
 }
 
 fn sha256_file(path: &Path) -> Result<String, String> {
-    let mut file = File::open(path).map_err(|e| format!("Cannot open {}: {e}", path.display()))?;
-    let mut hasher = Sha256::new();
-    let mut buffer = [0u8; 1024 * 128];
-    loop {
-        let n = file.read(&mut buffer).map_err(|e| e.to_string())?;
-        if n == 0 { break; }
-        hasher.update(&buffer[..n]);
+    let output = Command::new("sha256sum").arg(path).output()
+        .map_err(|e| format!("Cannot hash {}: {e}", path.display()))?;
+    if !output.status.success() {
+        return Err(format!("sha256sum failed for {}", path.display()));
     }
-    Ok(format!("{:x}", hasher.finalize()))
+    let text = String::from_utf8_lossy(&output.stdout);
+    text.split_whitespace().next().map(str::to_owned)
+        .ok_or_else(|| format!("No SHA-256 output for {}", path.display()))
 }
 
 fn hash_tree(root: &Path, output: &mut BTreeMap<String, String>) -> Result<(), String> {
@@ -95,8 +145,7 @@ fn hash_tree(root: &Path, output: &mut BTreeMap<String, String>) -> Result<(), S
         if path.is_dir() {
             hash_tree(&path, output)?;
         } else if path.is_file() {
-            let relative = path.strip_prefix(".").unwrap_or(&path);
-            output.insert(relative.to_string_lossy().replace('\\', "/"), sha256_file(&path)?);
+            output.insert(path.to_string_lossy().replace('\\', "/"), sha256_file(&path)?);
         }
     }
     Ok(())
@@ -116,14 +165,13 @@ fn validate_sdks() -> Result<(), String> {
         require_file(path)?;
     }
 
-    let v8_commit = fs::read_to_string("app/src/main/cpp/third_party/v8/V8_COMMIT")
-        .map_err(|e| e.to_string())?.trim().to_owned();
-    let ndk = fs::read_to_string("app/src/main/cpp/third_party/v8/NDK_VERSION")
-        .map_err(|e| e.to_string())?.trim().to_owned();
-    let clang = fs::read_to_string("app/src/main/cpp/third_party/v8/NDK_CLANG_VERSION")
-        .map_err(|e| e.to_string())?.trim().to_owned();
-    let firefox = fs::read_to_string("app/src/main/cpp/third_party/spidermonkey/FIREFOX_COMMIT")
-        .map_err(|e| e.to_string())?.trim().to_owned();
+    let read_trimmed = |path: &str| -> Result<String, String> {
+        fs::read_to_string(path).map(|s| s.trim().to_owned()).map_err(|e| format!("Cannot read {path}: {e}"))
+    };
+    let v8_commit = read_trimmed("app/src/main/cpp/third_party/v8/V8_COMMIT")?;
+    let ndk = read_trimmed("app/src/main/cpp/third_party/v8/NDK_VERSION")?;
+    let clang = read_trimmed("app/src/main/cpp/third_party/v8/NDK_CLANG_VERSION")?;
+    let firefox = read_trimmed("app/src/main/cpp/third_party/spidermonkey/FIREFOX_COMMIT")?;
 
     if v8_commit != V8_COMMIT {
         return Err(format!("V8 revision mismatch: expected {V8_COMMIT}, got {v8_commit}"));
@@ -134,15 +182,15 @@ fn validate_sdks() -> Result<(), String> {
     if firefox != FIREFOX_COMMIT {
         return Err(format!("SpiderMonkey revision mismatch: expected {FIREFOX_COMMIT}, got {firefox}"));
     }
-    if !clang.contains("clang version") && !clang.contains("Android") {
+    if !clang.contains("clang version") {
         return Err(format!("Unexpected NDK Clang metadata: {clang}"));
     }
 
     let sm_lib_dir = Path::new("app/src/main/cpp/third_party/spidermonkey/lib/arm64-v8a");
     let has_mozjs = fs::read_dir(sm_lib_dir).map_err(|e| format!("Cannot read {}: {e}", sm_lib_dir.display()))?
         .filter_map(Result::ok)
-        .any(|e| e.file_name().to_string_lossy().starts_with("libmozjs")
-            && e.path().extension().is_some_and(|x| x == "so"));
+        .any(|entry| entry.file_name().to_string_lossy().starts_with("libmozjs")
+            && entry.path().extension().is_some_and(|ext| ext == "so"));
     if !has_mozjs {
         return Err("SpiderMonkey libmozjs shared library is missing".into());
     }
@@ -152,7 +200,6 @@ fn validate_sdks() -> Result<(), String> {
     hash_tree(Path::new("app/src/main/cpp/third_party/spidermonkey"), &mut hashes)?;
 
     let state = BuildState {
-        schema: 1,
         stage: Stage::SdkValidated,
         repository_commit: required_env("GITHUB_SHA")?,
         v8_run_id: required_env("V8_RUN_ID")?,
@@ -172,10 +219,11 @@ fn validate_sdks() -> Result<(), String> {
 
 fn build_apks() -> Result<(), String> {
     let mut state = BuildState::read()?;
-    state.require(Stage::SdkValidated)?;
+    state.require_stage(Stage::SdkValidated)?;
     let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
+    let worker_arg = format!("--max-workers={workers}");
     let status = Command::new("gradle")
-        .args(["--no-daemon", "--parallel", "--build-cache", &format!("--max-workers={workers}"),
+        .args(["--no-daemon", "--parallel", "--build-cache", &worker_arg,
             "--stacktrace", ":app:assembleDebug", ":app:assembleRelease"])
         .env("GRADLE_OPTS", "-Xmx5g -XX:MaxMetaspaceSize=1g -Dorg.gradle.parallel=true -Dorg.gradle.caching=true")
         .stdin(Stdio::null())
@@ -219,7 +267,7 @@ fn verify_one_apk(path: &str) -> Result<(), String> {
 
 fn verify_apks() -> Result<(), String> {
     let mut state = BuildState::read()?;
-    state.require(Stage::ApkBuilt)?;
+    state.require_stage(Stage::ApkBuilt)?;
     verify_one_apk("app/build/outputs/apk/debug/app-debug.apk")?;
     verify_one_apk("app/build/outputs/apk/release/app-release-unsigned.apk")?;
     state.stage = Stage::ApkVerified;
@@ -228,18 +276,17 @@ fn verify_apks() -> Result<(), String> {
     Ok(())
 }
 
-fn main_result() -> Result<(), String> {
-    let command = env::args().nth(1).unwrap_or_default();
-    match command.as_str() {
-        "validate-sdks" => validate_sdks(),
-        "build-apks" => build_apks(),
-        "verify-apks" => verify_apks(),
+fn run() -> Result<(), String> {
+    match env::args().nth(1).as_deref() {
+        Some("validate-sdks") => validate_sdks(),
+        Some("build-apks") => build_apks(),
+        Some("verify-apks") => verify_apks(),
         _ => Err("Usage: browser-build-orchestrator <validate-sdks|build-apks|verify-apks>".into()),
     }
 }
 
 fn main() {
-    if let Err(error) = main_result() {
+    if let Err(error) = run() {
         eprintln!("BUILD_ORCHESTRATOR_ERROR: {error}");
         std::process::exit(1);
     }
