@@ -93,10 +93,16 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/include"
           mkdir -p "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/lib/arm64-v8a"
           cp -RL "$DIST/include/." "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/include/"
-          JS_CONFIG="$(find "$OBJ" -type f -name js-config.h -print -quit)"
-          test -n "$JS_CONFIG"
+          JS_CONFIG="$(find -L "$OBJ" -name js-config.h -print -quit)"
+          if [[ -z "$JS_CONFIG" ]]; then
+            echo "Generated js-config.h was not found in the SpiderMonkey object directory."
+            find -L "$OBJ" -maxdepth 5 -iname '*config*.h' -print | head -100
+            exit 1
+          fi
           rm -f "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/include/js-config.h"
           cp -L "$JS_CONFIG" "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/include/js-config.h"
+          test -s "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/include/js-config.h"
+          echo "Packaged generated header from: $JS_CONFIG"
           for generated_header in js-confdefs.h jsautocfg.h; do
             generated_path="$(find "$OBJ" -type f -name "$generated_header" -print -quit)"
             if [[ -n "$generated_path" ]]; then
