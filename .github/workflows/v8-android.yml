@@ -82,29 +82,47 @@ jobs:
           command -v python3
           test -f "$DEPOT_TOOLS_DIR/python3_bin_reldir.txt"
 
-      - name: Install matching Android NDK
-        uses: android-actions/setup-android@v3
-        with:
-          ndk-version: 27.2.12479018
+      - name: Install matching Android NDK without legacy setup action
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print | sort -V | tail -1)"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "ndk;27.2.12479018"
+          NDK_ROOT="$SDK_ROOT/ndk/27.2.12479018"
+          test -x "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++"
+          echo "ANDROID_NDK_ROOT=$NDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK_ROOT" >> "$GITHUB_ENV"
+          echo "Using NDK clang: $("$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version | head -1)"
 
       - name: Generate Android ARM64 build
         working-directory: ${{ runner.temp }}/v8-work/v8
         run: |
           set -euo pipefail
-          export ANDROID_NDK_ROOT="${ANDROID_HOME}/ndk/27.2.12479018"
-          export ANDROID_NDK_HOME="$ANDROID_NDK_ROOT"
           test -x "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++"
+          NDK_LLVM="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64"
           rm -rf out.gn/android_arm64.release
-          gn gen out.gn/android_arm64.release --args='
+          gn gen out.gn/android_arm64.release --args="
             is_debug=false
-            target_os="android"
-            target_cpu="arm64"
-            v8_target_cpu="arm64"
+            target_os=\\"android\\"
+            target_cpu=\\"arm64\\"
+            v8_target_cpu=\\"arm64\\"
             is_component_build=false
             v8_monolithic=true
             v8_use_external_startup_data=false
             symbol_level=0
-          '
+            clang_base_path=\\"$NDK_LLVM\\"
+            clang_use_chrome_plugins=false
+          "
+          grep -F "clang_base_path = \\"$NDK_LLVM\\" " out.gn/android_arm64.release/args.gn
+          ninja -C out.gn/android_arm64.release -t commands v8_monolith > out.gn/android_arm64.release/compile-commands.txt
+          grep -F "$NDK_LLVM/bin/clang++" out.gn/android_arm64.release/compile-commands.txt >/dev/null || {
+            echo "V8 compile commands do not use the pinned Android NDK clang"
+            grep -m 10 -E 'clang\+\+|clang' out.gn/android_arm64.release/compile-commands.txt
+            exit 1
+          }
           gn args out.gn/android_arm64.release --list > out.gn/android_arm64.release/args.full.txt
           cp out.gn/android_arm64.release/args.gn out.gn/android_arm64.release/args.used.gn
 
