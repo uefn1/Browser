@@ -32,8 +32,8 @@ This status separates registered contracts, source implementations, packaged nat
 | Engine | Code in repository | Native runtime status |
 |---|---|---|
 | V8 | Java Adapter, JNI C++ Isolate/Context bridge source, optional CMake target, pinned source-build workflow | SDK artifact has not been built/verified; libbrowser_v8.so not confirmed in APK |
-| JavaScriptCore | Adapter, JNI C API bridge source, CMake target, Android JSC AAR dependency | APK build/runtime load and evaluation smoke test not yet confirmed |
-| SpiderMonkey | Adapter and pinned Android ARM64 build workflow | First workflow run failed before a job was created; no packaged library or JNI bridge |
+| JavaScriptCore | Adapter, JNI C API bridge source, CMake target, Android JSC AAR dependency | APK build passed; on-device load/evaluation smoke test not yet run |
+| SpiderMonkey | Adapter and pinned Android ARM64 build workflow | Current workflow is running at source-fetch stage; no packaged library or JNI bridge yet |
 
 The JSC dependency is the React Native Community prebuilt JavaScriptCore Android package. Mozilla's official build documentation describes Android aarch64 SpiderMonkey builds using the GeckoView Android bootstrap and aarch64-linux-android target. The repository workflow follows that route but still needs a successful run.
 
@@ -50,7 +50,7 @@ The UI still renders pages using Android WebView. The new pipeline provides inde
 - WebAssembly runtime
 - Full CSS/layout conformance and GPU compositor
 - Cookie/cache/TLS policy integration and network cancellation
-- Lifecycle, registry, selection, cancellation, timeout, fallback and domain contract tests
+- Lifecycle/registry/selector JUnit test source exists but was not executed: Maven Central returned HTTP 429 during test dependency resolution. Cancellation, timeout, fallback and domain contract tests remain incomplete.
 - Device-specific benchmark records and measured AUTO selection
 
 No engine is considered fully integrated until its binary is packaged and Android runtime tests pass.
