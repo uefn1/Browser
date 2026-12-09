@@ -46,7 +46,7 @@ public final class AndroidImageDecoderEngine implements ImageDecoderEngine {
             Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
             if (bitmap == null) throw new IllegalArgumentException("Image decode failed");
             long size = (long) bitmap.getWidth() * bitmap.getHeight() * 4L;
-            if (size > maxDecodedBytes) { bitmap.recycle(); throw new IllegalStateException("Decoded image exceeds memory budget"); }
+            if (size > maxDecodedBytes || size > Integer.MAX_VALUE) { bitmap.recycle(); throw new IllegalStateException("Decoded image exceeds memory budget"); }
             ByteBuffer pixels = ByteBuffer.allocateDirect((int) size);
             bitmap.copyPixelsToBuffer(pixels); pixels.flip();
             int w = bitmap.getWidth(), h = bitmap.getHeight(); bitmap.recycle();
