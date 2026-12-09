@@ -21,6 +21,9 @@ jobs:
     steps:
       - name: Checkout browser repository
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
 
       # Cache the exact Firefox checkout, incremental object directory and
       # mozbuild toolchains. A revision change automatically gets a new cache.
@@ -43,11 +46,13 @@ jobs:
         run: |
           set -euo pipefail
           if [[ ! -d mozilla/.git ]]; then
-            git init mozilla
+            git init --quiet mozilla
             git -C mozilla remote add origin https://github.com/mozilla-firefox/firefox.git
+            git -C mozilla config remote.origin.promisor true
+            git -C mozilla config remote.origin.partialclonefilter blob:none
           fi
           if ! git -C mozilla cat-file -e "$FIREFOX_REVISION^{commit}" 2>/dev/null; then
-            git -C mozilla fetch --depth=1 --filter=blob:none origin "$FIREFOX_REVISION"
+            git -c protocol.version=2 -C mozilla fetch --depth=1 --filter=blob:none --no-tags origin "$FIREFOX_REVISION"
           fi
           git -C mozilla checkout --detach "$FIREFOX_REVISION"
 
