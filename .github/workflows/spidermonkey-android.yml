@@ -131,7 +131,7 @@ jobs:
       - name: Upload SpiderMonkey SDK
         uses: actions/upload-artifact@v6
         with:
-          name: spidermonkey-android-arm64-${{ env.FIREFOX_REVISION }}
+          name: spidermonkey-android-arm64-v2-${{ env.FIREFOX_REVISION }}
           path: dist/spidermonkey-android-arm64/
           if-no-files-found: error
           retention-days: 30
