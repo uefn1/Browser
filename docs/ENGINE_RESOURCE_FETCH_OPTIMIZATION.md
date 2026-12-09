@@ -37,3 +37,11 @@ Reduce repeated downloads for the single Android application while keeping engin
 ## Monitoring
 
 Compare the durations of the cache restore, source sync/bootstrap, compile and artifact upload steps in GitHub Actions. If cache restore/save becomes slower than source acquisition, narrow cached paths rather than disabling correctness checks.
+
+## Git clone acceleration
+
+- V8 and depot_tools clones use shallow history (`--depth=1`), no tags, one branch and partial blob filtering. The V8 pinned revision is fetched directly at depth one if it is not present in the restored checkout.
+- SpiderMonkey fetches only the pinned Firefox commit at depth one with blob filtering and no tags. The partial-clone promisor/filter configuration is retained for later lazy blob retrieval.
+- All Git network operations use protocol v2 where supported.
+- Browser workflow checkouts use `fetch-depth: 1` and do not persist checkout credentials.
+- These options reduce commit history, tag and initially transferred blob data. A full source tree still has to be materialized for compilation, so they do not eliminate the first full source download.
