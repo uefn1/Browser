@@ -159,6 +159,8 @@ fn validate_sdks() -> Result<(), String> {
         "app/src/main/cpp/third_party/v8/lib/arm64-v8a/libv8_monolith.a",
         "app/src/main/cpp/third_party/v8/V8_COMMIT",
         "app/src/main/cpp/third_party/v8/NDK_VERSION",
+        "app/src/main/cpp/third_party/v8/SDK_SCHEMA",
+        "app/src/main/cpp/third_party/spidermonkey/SDK_SCHEMA",
         "app/src/main/cpp/third_party/v8/ABI",
         "app/src/main/cpp/third_party/spidermonkey/ABI",
         "app/src/main/cpp/third_party/v8/NDK_CLANG_VERSION",
@@ -176,6 +178,8 @@ fn validate_sdks() -> Result<(), String> {
     };
     let v8_commit = read_trimmed("app/src/main/cpp/third_party/v8/V8_COMMIT")?;
     let ndk = read_trimmed("app/src/main/cpp/third_party/v8/NDK_VERSION")?;
+    let v8_schema = read_trimmed("app/src/main/cpp/third_party/v8/SDK_SCHEMA")?;
+    let sm_schema = read_trimmed("app/src/main/cpp/third_party/spidermonkey/SDK_SCHEMA")?;
     let v8_abi = read_trimmed("app/src/main/cpp/third_party/v8/ABI")?;
     let sm_abi = read_trimmed("app/src/main/cpp/third_party/spidermonkey/ABI")?;
     let clang = read_trimmed("app/src/main/cpp/third_party/v8/NDK_CLANG_VERSION")?;
@@ -188,6 +192,9 @@ fn validate_sdks() -> Result<(), String> {
     }
     if ndk != NDK_VERSION {
         return Err(format!("V8 NDK mismatch: expected {NDK_VERSION}, got {ndk}"));
+    }
+    if v8_schema != "2" || sm_schema != "2" {
+        return Err(format!("Unsupported native SDK schema: V8={v8_schema}, SpiderMonkey={sm_schema}, expected 2"));
     }
     if v8_abi != ABI || sm_abi != ABI {
         return Err(format!("Native SDK ABI mismatch: expected {ABI}, V8={v8_abi}, SpiderMonkey={sm_abi}"));
