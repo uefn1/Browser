@@ -13,12 +13,16 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.Set;
 
 /** Android/JVM HTTPS transport adapter. Browser cookie/cache policy remains above this layer. */
 public final class PlatformNetworkEngine implements NetworkEngine {
     private static final int MAX_BODY_BYTES = 16 * 1024 * 1024;
     private final ExecutorService io = Executors.newFixedThreadPool(4);
     private volatile boolean ready;
+    private final ConcurrentHashMap<Long, Set<HttpURLConnection>> active = new ConcurrentHashMap<>();
+    private final Set<Long> cancelled = ConcurrentHashMap.newKeySet();
     @Override public EngineDescriptor describe() {
         HashSet<EngineCapability> caps = new HashSet<>();
         caps.add(new EngineCapability("network.http1.1", 1));
@@ -35,6 +39,7 @@ public final class PlatformNetworkEngine implements NetworkEngine {
     }
     @Override public CompletionStage<NetworkResponse> fetch(NetworkRequest request) {
         if (!ready) return failed(new IllegalStateException("Network engine not initialized"));
+        if (cancelled.contains(request.navigationId)) return failed(new java.util.concurrent.CancellationException("Navigation cancelled"));
         return CompletableFuture.supplyAsync(() -> {
             HttpURLConnection connection = null;
             try {
@@ -43,6 +48,8 @@ public final class PlatformNetworkEngine implements NetworkEngine {
                 if (!"https".equalsIgnoreCase(protocol) && !"http".equalsIgnoreCase(protocol))
                     throw new IllegalArgumentException("Only HTTP(S) URLs are allowed");
                 connection = (HttpURLConnection) url.openConnection();
+                if (cancelled.contains(request.navigationId)) throw new java.util.concurrent.CancellationException("Navigation cancelled");
+                active.computeIfAbsent(request.navigationId, id -> ConcurrentHashMap.newKeySet()).add(connection);
                 connection.setRequestMethod(request.method == null ? "GET" : request.method);
                 connection.setConnectTimeout(10000);
                 connection.setReadTimeout(15000);
@@ -73,11 +80,30 @@ public final class PlatformNetworkEngine implements NetworkEngine {
                 }
                 return new NetworkResponse(status, responseHeaders, out.toByteArray());
             } catch (Exception e) { throw new java.util.concurrent.CompletionException(e); }
-            finally { if (connection != null) connection.disconnect(); }
+            finally {
+                if (connection != null) {
+                    Set<HttpURLConnection> connections = active.get(request.navigationId);
+                    if (connections != null) {
+                        connections.remove(connection);
+                        if (connections.isEmpty()) active.remove(request.navigationId, connections);
+                    }
+                    connection.disconnect();
+                }
+            }
         }, io);
+    }
+    @Override public void beginNavigation(long navigationId) { cancelled.remove(navigationId); }
+    @Override public void cancel(long navigationId) {
+        cancelled.add(navigationId);
+        Set<HttpURLConnection> connections = active.remove(navigationId);
+        if (connections != null) for (HttpURLConnection connection : connections) connection.disconnect();
     }
     private static <T> CompletionStage<T> failed(Throwable t) {
         CompletableFuture<T> f = new CompletableFuture<>(); f.completeExceptionally(t); return f;
     }
-    @Override public void close() { ready = false; io.shutdownNow(); }
+    @Override public void close() {
+        ready = false;
+        for (Long id : active.keySet()) cancel(id);
+        io.shutdownNow();
+    }
 }
