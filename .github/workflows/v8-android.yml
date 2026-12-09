@@ -191,6 +191,7 @@ jobs:
           cp out.gn/android_arm64.release/ndk-clang-version.txt "$DEST/NDK_CLANG_MAJOR_VERSION"
           git rev-parse HEAD > "$DEST/V8_COMMIT"
           printf '%s\n' "target_os=android" "target_cpu=arm64" "v8_target_cpu=arm64" > "$DEST/TARGET"
+          printf '%s\n' "2" > "$DEST/SDK_SCHEMA"
           printf '%s\n' "arm64-v8a" > "$DEST/ABI"
           printf '%s\n' "27.2.12479018" > "$DEST/NDK_VERSION"
           "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version | head -1 > "$DEST/NDK_CLANG_VERSION"
@@ -201,7 +202,7 @@ jobs:
       - name: Upload V8 SDK artifact
         uses: actions/upload-artifact@v6
         with:
-          name: v8-android-arm64-${{ env.V8_COMMIT }}
+          name: v8-android-arm64-v2-${{ env.V8_COMMIT }}
           path: dist/v8-android-arm64/
           if-no-files-found: error
           retention-days: 30
