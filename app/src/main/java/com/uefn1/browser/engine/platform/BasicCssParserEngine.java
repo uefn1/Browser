@@ -32,6 +32,7 @@ public final class BasicCssParserEngine implements CssParserEngine {
         if (!ready) return failed(new IllegalStateException("CSS parser not initialized"));
         if (css == null || css.length() > 2 * 1024 * 1024) return failed(new IllegalArgumentException("CSS input limit exceeded"));
         return CompletableFuture.supplyAsync(() -> {
+            try {
             String source = css.replaceAll("(?s)/\\*.*?\\*/", "");
             JSONArray rules = new JSONArray(); Matcher matcher = RULE.matcher(source); int count = 0;
             while (matcher.find()) {
@@ -56,6 +57,9 @@ public final class BasicCssParserEngine implements CssParserEngine {
                 }
             }
             return new CssParseResult(version, new JSONObject().put("rules", rules).toString());
+            } catch (org.json.JSONException error) {
+                throw new java.util.concurrent.CompletionException(error);
+            }
         }, worker);
     }
     private static <T> CompletionStage<T> failed(Throwable t) {
