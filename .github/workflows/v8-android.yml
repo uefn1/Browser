@@ -146,6 +146,8 @@ jobs:
           v8_monolithic=true
           v8_use_external_startup_data=false
           symbol_level=0
+          clang_base_path="$CHROMIUM_LLVM"
+          clang_version="$CHROMIUM_CLANG_VERSION"
           clang_use_chrome_plugins=false
           EOF
           )"
@@ -154,7 +156,7 @@ jobs:
           # Confirm GN retained its pinned Chromium LLVM instead of the NDK
           # compiler. The same clang toolchain serves host tools and Android
           # target objects; the NDK still supplies Android headers and sysroot.
-          grep -F "third_party/llvm-build/Release+Asserts" out.gn/android_arm64.release/args.gn
+          grep -F "clang_base_path = \"$CHROMIUM_LLVM\"" out.gn/android_arm64.release/args.gn
           grep -F "clang_version = \"$CHROMIUM_CLANG_VERSION\"" out.gn/android_arm64.release/args.gn
           ninja -C out.gn/android_arm64.release -t commands v8_monolith > out.gn/android_arm64.release/compile-commands.txt
           grep -F "$CHROMIUM_CLANG" out.gn/android_arm64.release/compile-commands.txt >/dev/null || {
