@@ -35,7 +35,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/v8-android.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')"
+          run_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/v8-android.yml/runs?per_page=100" --jq '[.workflow_runs[] | select(.head_branch == "main" and .conclusion == "success")] | sort_by(.created_at) | last.id // empty')"
           test -n "$run_id" || { echo "No successful V8 SDK build exists; refusing to create a partial APK."; exit 1; }
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
 
@@ -54,7 +54,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/spidermonkey-android.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')"
+          run_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/spidermonkey-android.yml/runs?per_page=100" --jq '[.workflow_runs[] | select(.head_branch == "main" and .conclusion == "success")] | sort_by(.created_at) | last.id // empty')"
           test -n "$run_id" || { echo "No successful SpiderMonkey SDK build exists; refusing to create a partial APK."; exit 1; }
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
 
