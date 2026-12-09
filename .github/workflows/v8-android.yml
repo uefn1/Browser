@@ -18,7 +18,6 @@ jobs:
     timeout-minutes: 360
     env:
       V8_COMMIT: 89da89877128f3f42d4d44cd40779e0973588448
-      DEPOT_TOOLS_UPDATE: '0'
     steps:
       - name: Checkout browser sources
         uses: actions/checkout@v6
@@ -77,8 +76,11 @@ jobs:
           ]
           target_os = ["android"]
           EOF
-          # Incremental, history-free sync; fetch independent DEPS entries concurrently.
+          # Let depot_tools bootstrap its pinned Python runtime before GN runs.
+          # Incremental, history-free sync fetches independent DEPS entries concurrently.
           gclient sync --no-history --jobs=16
+          command -v python3
+          test -f "$DEPOT_TOOLS_DIR/python3_bin_reldir.txt"
 
       - name: Generate Android ARM64 build
         working-directory: ${{ runner.temp }}/v8-work/v8
