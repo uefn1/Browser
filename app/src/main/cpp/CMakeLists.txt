@@ -36,6 +36,9 @@ if(SPIDERMONKEY_LIBRARIES)
     add_library(browser_spidermonkey SHARED spidermonkey_jni.cc)
     target_include_directories(browser_spidermonkey PRIVATE "${SM_ROOT}/include")
     target_compile_features(browser_spidermonkey PRIVATE cxx_std_20)
+    # SpiderMonkey 140 public headers require an explicit platform family macro.
+    # Android uses the POSIX/Unix file-handle API.
+    target_compile_definitions(browser_spidermonkey PRIVATE XP_UNIX)
     target_compile_options(browser_spidermonkey PRIVATE -fexceptions -frtti -fvisibility=hidden)
     find_library(sm_log log REQUIRED)
     target_link_libraries(browser_spidermonkey PRIVATE "${SPIDERMONKEY_LIBRARY}" ${sm_log})
