@@ -89,7 +89,17 @@ jobs:
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print | sort -V | tail -1)"
           test -x "$SDKMANAGER"
+          # sdkmanager exits after reading all licenses; the producer (yes) may
+          # receive SIGPIPE. Disable pipefail only for this pipeline and inspect
+          # sdkmanager's status (the second PIPESTATUS entry).
+          set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          LICENSE_STATUS="${PIPESTATUS[1]}"
+          set -o pipefail
+          if [[ "$LICENSE_STATUS" -ne 0 ]]; then
+            echo "Android SDK license acceptance failed (sdkmanager exit: $LICENSE_STATUS)"
+            exit "$LICENSE_STATUS"
+          fi
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" "ndk;27.2.12479018"
           NDK_ROOT="$SDK_ROOT/ndk/27.2.12479018"
           test -x "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++"
