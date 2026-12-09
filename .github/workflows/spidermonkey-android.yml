@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: spidermonkey-android-arm64
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-spidermonkey:
@@ -58,8 +58,7 @@ jobs:
 
       - name: Build SpiderMonkey
         working-directory: mozilla
-        run: |
-          ./mach build
+        run: ./mach build
 
       - name: Package SpiderMonkey SDK
         working-directory: mozilla
@@ -70,17 +69,22 @@ jobs:
           test -d "$DIST/include"
           mkdir -p "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/include"
           mkdir -p "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/lib/arm64-v8a"
-          cp -R "$DIST/include/." "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/include/"
+          # Resolve Mozilla's generated-header symlinks into real SDK files.
+          cp -RL "$DIST/include/." "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/include/"
           JS_CONFIG="$(find "$OBJ" -type f -name js-config.h -print -quit)"
           test -n "$JS_CONFIG"
-          cp "$JS_CONFIG" "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/include/js-config.h"
+          rm -f "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/include/js-config.h"
+          cp -L "$JS_CONFIG" "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/include/js-config.h"
           for generated_header in js-confdefs.h jsautocfg.h; do
             generated_path="$(find "$OBJ" -type f -name "$generated_header" -print -quit)"
-            if [[ -n "$generated_path" ]]; then cp "$generated_path" "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/include/"; fi
+            if [[ -n "$generated_path" ]]; then
+              rm -f "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/include/$generated_header"
+              cp -L "$generated_path" "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/include/$generated_header"
+            fi
           done
-          find "$DIST/bin" -maxdepth 1 -type f -name '*.so' -exec cp {} "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/lib/arm64-v8a/" \;
-          find "$DIST/lib" -maxdepth 1 -type f \( -name '*.a' -o -name '*.so' \) -exec cp {} "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/lib/arm64-v8a/" \; || true
-          find "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/lib/arm64-v8a" -maxdepth 1 -type f -print
+          find "$DIST/bin" -maxdepth 1 -type f -name '*.so' -exec cp -L {} "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/lib/arm64-v8a/" \\;
+          find "$DIST/lib" -maxdepth 1 -type f \\( -name '*.a' -o -name '*.so' \\) -exec cp -L {} "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/lib/arm64-v8a/" \\; || true
+          test -s "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/include/jsapi.h"
           test -n "$(find "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/lib/arm64-v8a" -name 'libmozjs*.so' -print -quit)"
           git -C "$PWD" rev-parse HEAD > "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/FIREFOX_COMMIT"
           cp mozconfig "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64/mozconfig"
