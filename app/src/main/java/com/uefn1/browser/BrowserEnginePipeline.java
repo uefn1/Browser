@@ -2,6 +2,11 @@ package com.uefn1.browser;
 
 import com.uefn1.browser.engine.EngineDomain;
 import com.uefn1.browser.engine.EngineManager;
+import com.uefn1.browser.engine.EngineRequest;
+import com.uefn1.browser.engine.EngineResult;
+import com.uefn1.browser.engine.EngineSelector;
+import com.uefn1.browser.engine.EngineSelectionPreferences;
+import android.os.Build;
 import com.uefn1.browser.engine.domain.*;
 import java.util.Collections;
 import java.util.List;
@@ -37,9 +42,24 @@ public final class BrowserEnginePipeline {
 
     private final EngineManager manager;
     private final CompletionStage<List<String>> initialization;
-    public BrowserEnginePipeline(EngineManager manager, CompletionStage<List<String>> initialization) {
-        if (manager == null || initialization == null) throw new IllegalArgumentException("Engine services required");
-        this.manager=manager; this.initialization=initialization;
+    private final EngineSelectionPreferences selectionPreferences;
+    public BrowserEnginePipeline(EngineManager manager, CompletionStage<List<String>> initialization,
+            EngineSelectionPreferences selectionPreferences) {
+        if (manager == null || initialization == null || selectionPreferences == null)
+            throw new IllegalArgumentException("Engine services and selection settings required");
+        this.manager=manager; this.initialization=initialization; this.selectionPreferences=selectionPreferences;
+    }
+
+    /** Execute source through the selected JS runtime. This does not intercept WebView scripts. */
+    public CompletionStage<EngineResult> evaluateJavaScript(String source, long timeoutMillis) {
+        return initialization.thenCompose(failures -> {
+            String[] supportedAbis = Build.SUPPORTED_ABIS;
+            String abi = supportedAbis.length == 0 ? "unknown" : supportedAbis[0];
+            EngineRequest request = new EngineRequest(source, timeoutMillis, Collections.emptySet());
+            return manager.execute(EngineDomain.JAVASCRIPT, request, abi, Build.VERSION.SDK_INT,
+                    selectionPreferences.getMode(), selectionPreferences.getPinnedEngineId(),
+                    selectionPreferences.isFallbackAllowed());
+        });
     }
 
     public CompletionStage<PageSnapshot> loadDocument(String url, long navigationId) {
