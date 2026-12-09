@@ -33,7 +33,7 @@
 - JavaScriptCore: jsc-android AAR依存、JNI C API bridgeソース、CMake targetを追加。APKビルドには成功したが、実機でのロード・評価試験は未確認。
 - SpiderMonkey: Java Adapterのみ。Android ARM64 SDK build workflowは実行中（Mozillaソース取得段階）。SDK artifact・JNI接続は未完了。
 - JavaScriptのブラウザイベントループ、Promise microtask checkpoint、Web API、DOM binding、Workerは未実装。
-- AUTO選択は現時点で実測速度ではなく、互換性確認後の固定優先順位。PINNED設定の永続化UIも未実装。
+- AUTO選択は現時点で実測速度ではなく、互換性確認後の固定優先順位。AUTO / V8 / JSC / SpiderMonkeyの選択UIとSharedPreferences永続化を追加。設定はBrowserEnginePipelineの実行に適用され、WebView内部のJSには適用されない。
 
 ## WebViewとの境界
 
@@ -51,7 +51,7 @@ MainActivity の画面表示は現在もAndroid WebView。BrowserEnginePipeline 
 
 ## 次のゲート
 
-1. Android APKのビルドを通し、各platform adapterのコンパイルを確定する。
+1. Android APKのビルドを通し、各platform adapterのコンパイルを確定する（現行mainで成功）。
 2. JSCのAPK内ロード・1+1評価・timeout試験を行う。
 3. V8 SDKを生成し、V8 JNI shared libraryをリンクして同じ試験を行う。
 4. SpiderMonkeyのAndroid ARM64 build workflowを修正し、JSAPI bridgeを実装する。
