@@ -38,7 +38,7 @@ jobs:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Build APK
-        run: gradle --no-daemon --parallel :app:assembleDebug :app:assembleRelease
+        run: gradle --no-daemon --parallel :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
 
       - name: Verify APK outputs
         run: |
