@@ -104,19 +104,21 @@ jobs:
           test -x "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++"
           NDK_LLVM="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64"
           rm -rf out.gn/android_arm64.release
-          gn gen out.gn/android_arm64.release --args="
-            is_debug=false
-            target_os=\\"android\\"
-            target_cpu=\\"arm64\\"
-            v8_target_cpu=\\"arm64\\"
-            is_component_build=false
-            v8_monolithic=true
-            v8_use_external_startup_data=false
-            symbol_level=0
-            clang_base_path=\\"$NDK_LLVM\\"
-            clang_use_chrome_plugins=false
-          "
-          grep -F "clang_base_path = \\"$NDK_LLVM\\" " out.gn/android_arm64.release/args.gn
+          GN_ARGS="$(cat <<EOF
+          is_debug=false
+          target_os="android"
+          target_cpu="arm64"
+          v8_target_cpu="arm64"
+          is_component_build=false
+          v8_monolithic=true
+          v8_use_external_startup_data=false
+          symbol_level=0
+          clang_base_path="$NDK_LLVM"
+          clang_use_chrome_plugins=false
+          EOF
+          )"
+          gn gen out.gn/android_arm64.release --args="$GN_ARGS"
+          grep -F "$NDK_LLVM" out.gn/android_arm64.release/args.gn
           ninja -C out.gn/android_arm64.release -t commands v8_monolith > out.gn/android_arm64.release/compile-commands.txt
           grep -F "$NDK_LLVM/bin/clang++" out.gn/android_arm64.release/compile-commands.txt >/dev/null || {
             echo "V8 compile commands do not use the pinned Android NDK clang"
