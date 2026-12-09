@@ -262,3 +262,32 @@ Fixes:
 
 修正後のV8 workflow runでGN生成とコンパイルが進むことを確認する。Clang version抽出stepを通過しただけではV8 SDK成功とはみなさない。
 The corrected V8 workflow must still prove that GN generation, compilation, and SDK packaging succeed. Passing the version extraction step alone is not a successful V8 build.
+
+
+### 2.5 Host and Android compiler contamination / HostとAndroidのコンパイラ混在
+
+最新のV8 build logで、前回のClang version修正後に別の根本原因が確認された。
+The latest V8 build log exposed a second compiler configuration defect after the Clang version parsing fix.
+
+- V8のhost toolchain `clang_x64_v8_arm64` はLinux x86_64向けのhost objectを生成する。
+- `clang_base_path` をAndroid NDKのClang 18へ全体指定したため、host toolchainにもNDK Clang 18が選択された。
+- V8の固定revisionが生成するhost compile flagsにはClang 24世代のオプションが含まれるため、NDK Clang 18は `-fdiagnostics-show-inlining-chain`、`-fno-lifetime-dse`、`-fno-module-local-hints`、`--crel` などを受け付けず、最初のC++ objectで停止した。
+
+修正:
+- V8の `gclient sync` が取得するChromium pinned LLVMを使う。
+- `clang_base_path` と `clang_version` はChromium LLVMの実体とresource directoryから取得した値に固定する。
+- NDK ClangはV8の全体コンパイラとして強制せず、Android NDK、sysroot、platform librariesの供給元として分離する。
+- host x86_64とAndroid ARM64の両方のcompile commandに、Chromium pinned Clangが使われることを検査する。
+- V8 SDKにはChromium Clang versionとresource directory、NDK Clang versionを別々に記録する。
+- Rust build-state schemaを2に更新し、NDK ClangとV8 Chromium Clangを別フィールドで保存する。
+
+Fixes:
+- Use the Chromium-pinned LLVM toolchain fetched by `gclient sync` for V8 compilation.
+- Set `clang_base_path` and `clang_version` from that actual compiler and its resource directory.
+- Do not globally replace V8's compiler with the older NDK Clang. Keep the Android NDK as the source of Android sysroot and platform libraries.
+- Verify that both Linux x86_64 host commands and Android ARM64 target commands use the pinned Chromium Clang.
+- Record Chromium Clang and NDK Clang metadata separately in the V8 SDK.
+- Bump the Rust build-state schema to version 2 and store the two compiler versions independently.
+
+この修正はhost compileのunsupported option failureを解消するためのもの。V8 SDK生成、APK native link、unknown relocation (315) の解消は後続Actions runで別途確認する。V8 compile successを確認するまではAPK完成とみなさない。
+This fix addresses the host compiler's unsupported-option failure. V8 SDK packaging, APK native linking, and the previously observed unknown relocation (315) still require separate verification in subsequent Actions runs.
