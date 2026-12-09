@@ -12,7 +12,7 @@ import java.util.concurrent.CompletionStage;
 public final class EngineBenchmarkRunner {
     private static final String SUITE = "browser-js-arithmetic-v1";
     private static final String SOURCE =
-            "let sum=0; for(let i=0;i<12000;i++){sum+=(i*17)%97;} sum;";
+            "(()=>{let sum=0; for(let i=0;i<12000;i++){sum+=(i*17)%97;} return sum;})()";
     private static final int WARMUPS = 2;
     private static final int SAMPLES = 5;
 
