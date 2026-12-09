@@ -5,7 +5,7 @@ project(browser_v8 LANGUAGES CXX)
 set(V8_ROOT "${CMAKE_CURRENT_LIST_DIR}/third_party/v8")
 set(V8_ARCHIVE "${V8_ROOT}/lib/arm64-v8a/libv8_monolith.a")
 
-add_library(browser_native_marker STATIC native_build_marker.cc)
+add_library(browser_native_marker STATIC native_build_marker.cc)\n\n# JSC is supplied as an Android AAR; JNI resolves its public C API dynamically.\nadd_library(browser_jsc SHARED jsc_jni.cc)\ntarget_compile_features(browser_jsc PRIVATE cxx_std_17)\ntarget_compile_options(browser_jsc PRIVATE -fexceptions -frtti -fvisibility=hidden)\nfind_library(jsc-log-lib log REQUIRED)\nfind_library(jsc-dl-lib dl REQUIRED)\ntarget_link_libraries(browser_jsc PRIVATE ${jsc-log-lib} ${jsc-dl-lib})
 
 if(EXISTS "${V8_ARCHIVE}")
     add_library(browser_v8 SHARED v8_jni.cc)
