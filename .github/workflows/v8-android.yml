@@ -2,7 +2,8 @@ name: Build V8 for Android ARM64
 
 on:
   push:
-    paths: [".github/workflows/v8-android.yml"]
+    paths:
+      - ".github/workflows/v8-android.yml"
   workflow_dispatch:
 
 permissions:
@@ -25,15 +26,13 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      # Reuse the pinned V8 checkout, DEPS checkouts and depot_tools between runs.
-      # The cache key is revision-specific so changing V8 cannot reuse stale sources.
       - name: Restore V8 source and tool caches
         uses: actions/cache@v4
         with:
           path: |
             ${{ runner.temp }}/v8-work
             ${{ runner.temp }}/depot_tools
-          key: v8-android-arm64-${{ runner.os }}-${{ env.V8_COMMIT }}-ndk27-v2
+          key: v8-android-arm64-${{ runner.os }}-${{ env.V8_COMMIT }}-ndk27-v3
           restore-keys: |
             v8-android-arm64-${{ runner.os }}-
 
@@ -43,6 +42,7 @@ jobs:
           sudo apt-get install -y git curl python3 python3-pip pkg-config ninja-build clang lld
 
       - name: Install or reuse depot_tools
+        shell: bash
         run: |
           set -euo pipefail
           if [[ ! -x "$RUNNER_TEMP/depot_tools/gclient" ]]; then
@@ -53,6 +53,7 @@ jobs:
           echo "DEPOT_TOOLS_DIR=$RUNNER_TEMP/depot_tools" >> "$GITHUB_ENV"
 
       - name: Fetch pinned V8 source and Android dependencies
+        shell: bash
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/v8-work"
@@ -76,22 +77,17 @@ jobs:
           ]
           target_os = ["android"]
           EOF
-          # Let depot_tools bootstrap its pinned Python runtime before GN runs.
-          # Incremental, history-free sync fetches independent DEPS entries concurrently.
           gclient sync --no-history --jobs=16
-          command -v python3
           test -f "$DEPOT_TOOLS_DIR/python3_bin_reldir.txt"
+          git -C v8 rev-parse HEAD | grep -Fx "$V8_COMMIT"
 
-      - name: Install matching Android NDK without legacy setup action
+      - name: Install pinned Android NDK
         shell: bash
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print | sort -V | tail -1)"
           test -x "$SDKMANAGER"
-          # sdkmanager exits after reading all licenses; the producer (yes) may
-          # receive SIGPIPE. Disable pipefail only for this pipeline and inspect
-          # sdkmanager's status (the second PIPESTATUS entry).
           set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
           LICENSE_STATUS="${PIPESTATUS[1]}"
@@ -105,35 +101,28 @@ jobs:
           test -x "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++"
           echo "ANDROID_NDK_ROOT=$NDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$NDK_ROOT" >> "$GITHUB_ENV"
-          echo "Using NDK clang: $("$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version | head -1)"
+          echo "Using NDK clang: $("$(printf '%s' "$NDK_ROOT")/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version | head -1)"
 
-      - name: Generate Android ARM64 build
+      - name: Generate and validate Android ARM64 GN configuration
         working-directory: ${{ runner.temp }}/v8-work/v8
+        shell: bash
         run: |
           set -euo pipefail
           NDK_LLVM="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64"
-          test -x "$NDK_LLVM/bin/clang++"
-
-          # Chromium's pinned LLVM is required by this V8 revision. Do not
-          # override clang_base_path with the older NDK compiler: that global
-          # setting also selects the Linux x64 host compiler and causes V8's
-          # newer LLVM flags to fail before the ARM64 target is compiled.
           CHROMIUM_LLVM="$PWD/third_party/llvm-build/Release+Asserts"
           CHROMIUM_CLANG="$CHROMIUM_LLVM/bin/clang++"
+          test -x "$NDK_LLVM/bin/clang++"
           test -x "$CHROMIUM_CLANG" || {
             echo "Pinned Chromium clang is missing after gclient sync"
             find third_party/llvm-build -maxdepth 5 -type f -name clang++ -print 2>/dev/null | head -30
             exit 1
           }
-          CHROMIUM_CLANG_VERSION="$("$CHROMIUM_CLANG" --version | grep -oE 'clang version [0-9]+' | grep -oE '[0-9]+' | head -1)"
+
+          CHROMIUM_CLANG_VERSION="$("$CHROMIUM_CLANG" --version | sed -nE 's/.*clang version ([0-9]+).*/\1/p' | head -1)"
           test -n "$CHROMIUM_CLANG_VERSION"
           CHROMIUM_RESOURCE_DIR="$("$CHROMIUM_CLANG" -print-resource-dir)"
-          test -s "$CHROMIUM_RESOURCE_DIR/include/stddef.h" || {
-            echo "Pinned Chromium clang resource headers are missing"
-            echo "Resource directory: $CHROMIUM_RESOURCE_DIR"
-            exit 1
-          }
-          NDK_CLANG_VERSION="$("$NDK_LLVM/bin/clang++" --version | grep -oE 'clang version [0-9]+' | grep -oE '[0-9]+' | head -1)"
+          test -s "$CHROMIUM_RESOURCE_DIR/include/stddef.h"
+          NDK_CLANG_VERSION="$("$NDK_LLVM/bin/clang++" --version | sed -nE 's/.*clang version ([0-9]+).*/\1/p' | head -1)"
           test -n "$NDK_CLANG_VERSION"
 
           rm -rf out.gn/android_arm64.release
@@ -153,52 +142,61 @@ jobs:
           )"
           gn gen out.gn/android_arm64.release --args="$GN_ARGS"
 
-          # Confirm GN retained its pinned Chromium LLVM instead of the NDK
-          # compiler. The same clang toolchain serves host tools and Android
-          # target objects; the NDK still supplies Android headers and sysroot.
-          grep -F "clang_base_path = \"$CHROMIUM_LLVM\"" out.gn/android_arm64.release/args.gn
-          grep -F "clang_version = \"$CHROMIUM_CLANG_VERSION\"" out.gn/android_arm64.release/args.gn
+          ARGS_FILE="out.gn/android_arm64.release/args.gn"
+          grep -F 'target_os = "android"' "$ARGS_FILE"
+          grep -F 'target_cpu = "arm64"' "$ARGS_FILE"
+          grep -F 'v8_target_cpu = "arm64"' "$ARGS_FILE"
+          grep -F "clang_base_path = \"$CHROMIUM_LLVM\"" "$ARGS_FILE"
+          grep -F "clang_version = \"$CHROMIUM_CLANG_VERSION\"" "$ARGS_FILE"
+
           ninja -C out.gn/android_arm64.release -t commands v8_monolith > out.gn/android_arm64.release/compile-commands.txt
           grep -F "$CHROMIUM_CLANG" out.gn/android_arm64.release/compile-commands.txt >/dev/null || {
             echo "V8 compile commands do not use the pinned Chromium clang"
-            grep -m 20 -E 'clang\\+\\+|clang' out.gn/android_arm64.release/compile-commands.txt
+            grep -m 20 -E 'clang\+\+|clang' out.gn/android_arm64.release/compile-commands.txt || true
             exit 1
           }
-          grep -F -- "--target=x86_64-unknown-linux-gnu" out.gn/android_arm64.release/compile-commands.txt >/dev/null
-          grep -F -- "--target=aarch64-linux-android" out.gn/android_arm64.release/compile-commands.txt >/dev/null
+          test -s out.gn/android_arm64.release/compile-commands.txt
           gn args out.gn/android_arm64.release --list > out.gn/android_arm64.release/args.full.txt
-          cp out.gn/android_arm64.release/args.gn out.gn/android_arm64.release/args.used.gn
-          printf '%s\\n' "$CHROMIUM_CLANG_VERSION" > out.gn/android_arm64.release/chromium-clang-version.txt
-          printf '%s\\n' "$CHROMIUM_RESOURCE_DIR" > out.gn/android_arm64.release/chromium-clang-resource-dir.txt
-          printf '%s\\n' "$NDK_CLANG_VERSION" > out.gn/android_arm64.release/ndk-clang-version.txt
+          cp "$ARGS_FILE" out.gn/android_arm64.release/args.used.gn
+          printf '%s\n' "$CHROMIUM_CLANG_VERSION" > out.gn/android_arm64.release/chromium-clang-version.txt
+          printf '%s\n' "$CHROMIUM_RESOURCE_DIR" > out.gn/android_arm64.release/chromium-clang-resource-dir.txt
+          printf '%s\n' "$NDK_CLANG_VERSION" > out.gn/android_arm64.release/ndk-clang-version.txt
+          echo "GN target: Android ARM64"
+          echo "Chromium clang: $("$CHROMIUM_CLANG" --version | head -1)"
+          echo "NDK clang: $("$NDK_LLVM/bin/clang++" --version | head -1)"
 
       - name: Compile V8 monolithic library
         working-directory: ${{ runner.temp }}/v8-work/v8
+        shell: bash
         run: |
           set -euo pipefail
           JOBS="$(nproc)"
           ninja -C out.gn/android_arm64.release -j"$JOBS" v8_monolith
           test -s out.gn/android_arm64.release/obj/libv8_monolith.a
+          "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h out.gn/android_arm64.release/obj/libv8_monolith.a | grep -m 1 -F "Machine: AArch64"
 
-      - name: Package V8 SDK
+      - name: Package V8 ARM64 SDK with provenance
         working-directory: ${{ runner.temp }}/v8-work/v8
+        shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$GITHUB_WORKSPACE/dist/v8-android-arm64/include"
-          mkdir -p "$GITHUB_WORKSPACE/dist/v8-android-arm64/lib/arm64-v8a"
-          cp -R include/. "$GITHUB_WORKSPACE/dist/v8-android-arm64/include/"
-          cp out.gn/android_arm64.release/obj/libv8_monolith.a "$GITHUB_WORKSPACE/dist/v8-android-arm64/lib/arm64-v8a/"
-          cp out.gn/android_arm64.release/args.used.gn "$GITHUB_WORKSPACE/dist/v8-android-arm64/"
-          cp out.gn/android_arm64.release/args.full.txt "$GITHUB_WORKSPACE/dist/v8-android-arm64/"
-          cp out.gn/android_arm64.release/chromium-clang-version.txt "$GITHUB_WORKSPACE/dist/v8-android-arm64/V8_CLANG_VERSION"
-          cp out.gn/android_arm64.release/chromium-clang-resource-dir.txt "$GITHUB_WORKSPACE/dist/v8-android-arm64/V8_CLANG_RESOURCE_DIR"
-          cp out.gn/android_arm64.release/ndk-clang-version.txt "$GITHUB_WORKSPACE/dist/v8-android-arm64/NDK_CLANG_MAJOR_VERSION"
-          git rev-parse HEAD > "$GITHUB_WORKSPACE/dist/v8-android-arm64/V8_COMMIT"
-          printf '%s\n' "target_os=android" "target_cpu=arm64" "v8_target_cpu=arm64" > "$GITHUB_WORKSPACE/dist/v8-android-arm64/TARGET"
-          printf '%s\n' "27.2.12479018" > "$GITHUB_WORKSPACE/dist/v8-android-arm64/NDK_VERSION"
-          "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version | head -1 > "$GITHUB_WORKSPACE/dist/v8-android-arm64/NDK_CLANG_VERSION"
-          test -s "$GITHUB_WORKSPACE/dist/v8-android-arm64/include/v8.h"
-          test -s "$GITHUB_WORKSPACE/dist/v8-android-arm64/lib/arm64-v8a/libv8_monolith.a"
+          DEST="$GITHUB_WORKSPACE/dist/v8-android-arm64"
+          mkdir -p "$DEST/include" "$DEST/lib/arm64-v8a"
+          cp -R include/. "$DEST/include/"
+          cp out.gn/android_arm64.release/obj/libv8_monolith.a "$DEST/lib/arm64-v8a/"
+          cp out.gn/android_arm64.release/args.used.gn "$DEST/"
+          cp out.gn/android_arm64.release/args.full.txt "$DEST/"
+          cp out.gn/android_arm64.release/chromium-clang-version.txt "$DEST/V8_CLANG_VERSION"
+          cp out.gn/android_arm64.release/chromium-clang-resource-dir.txt "$DEST/V8_CLANG_RESOURCE_DIR"
+          cp out.gn/android_arm64.release/ndk-clang-version.txt "$DEST/NDK_CLANG_MAJOR_VERSION"
+          git rev-parse HEAD > "$DEST/V8_COMMIT"
+          printf '%s\n' "target_os=android" "target_cpu=arm64" "v8_target_cpu=arm64" > "$DEST/TARGET"
+          printf '%s\n' "arm64-v8a" > "$DEST/ABI"
+          printf '%s\n' "27.2.12479018" > "$DEST/NDK_VERSION"
+          "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version | head -1 > "$DEST/NDK_CLANG_VERSION"
+          test -s "$DEST/include/v8.h"
+          test -s "$DEST/lib/arm64-v8a/libv8_monolith.a"
+          test "$(cat "$DEST/V8_COMMIT")" = "$V8_COMMIT"
 
       - name: Upload V8 SDK artifact
         uses: actions/upload-artifact@v6
