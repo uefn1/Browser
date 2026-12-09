@@ -1,6 +1,8 @@
 name: Build SpiderMonkey for Android ARM64
 
 on:
+  push:
+    paths: [".github/workflows/spidermonkey-android.yml"]
   workflow_dispatch:
 
 permissions:
@@ -15,7 +17,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     env:
-      MOZBUILD_STATE_PATH: ${{ runner.temp }}/mozbuild
       FIREFOX_REVISION: 79ef9b8f93e4522d4c0984b37e54ece74c0795d4
     steps:
       - name: Checkout browser repository
@@ -33,6 +34,8 @@ jobs:
 
       - name: Bootstrap Android toolchain
         working-directory: mozilla
+        env:
+          MOZBUILD_STATE_PATH: ${{ runner.temp }}/mozbuild
         run: |
           ./mach --no-interactive bootstrap --application-choice="GeckoView/Firefox for Android"
 
