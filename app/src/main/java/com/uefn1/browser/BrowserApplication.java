@@ -5,6 +5,9 @@ import com.uefn1.browser.engine.EngineManager;
 import com.uefn1.browser.engine.EngineRegistry;
 import com.uefn1.browser.engine.EngineBootstrap;
 import com.uefn1.browser.engine.EngineSelectionPreferences;
+import com.uefn1.browser.engine.EngineBenchmarkRunner;
+import com.uefn1.browser.engine.EnginePerformanceStore;
+import android.os.Build;
 import java.util.List;
 import java.util.concurrent.CompletionStage;
 
@@ -22,6 +25,15 @@ public final class BrowserApplication extends Application {
         engineManager = new EngineManager(engineRegistry);
         engineInitialization = engineManager.initializeAll();
         engineSelectionPreferences = new EngineSelectionPreferences(this);
+        EnginePerformanceStore performanceStore = new EnginePerformanceStore(this);
+        String[] abis = Build.SUPPORTED_ABIS;
+        String primaryAbi = abis.length == 0 ? "unknown" : abis[0];
+        engineManager.setPerformanceScores(performanceStore.load(primaryAbi, Build.VERSION.SDK_INT));
+        engineInitialization.thenAccept(failures -> new EngineBenchmarkRunner().benchmark(engineRegistry)
+                .thenAccept(scores -> {
+                    performanceStore.save(primaryAbi, Build.VERSION.SDK_INT, scores);
+                    engineManager.setPerformanceScores(scores);
+                }));
         browserPipeline = new BrowserEnginePipeline(engineManager, engineInitialization, engineSelectionPreferences);
     }
 
