@@ -208,11 +208,13 @@ jobs:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Validate engine SDKs and record build provenance
+        shell: bash
         env:
-          GITHUB_SHA: ${{ env.BROWSER_SOURCE_SHA }}
           V8_RUN_ID: ${{ steps.sdk-runs.outputs.v8_run_id }}
           SPIDERMONKEY_RUN_ID: ${{ steps.sdk-runs.outputs.spidermonkey_run_id }}
-        run: cargo run --release --manifest-path tools/build-orchestrator/Cargo.toml -- validate-sdks
+        run: |
+          set -euo pipefail
+          GITHUB_SHA="$(git rev-parse HEAD)" cargo run --release --manifest-path tools/build-orchestrator/Cargo.toml -- validate-sdks
 
       - name: Build unsigned Release APK
         run: cargo run --release --manifest-path tools/build-orchestrator/Cargo.toml -- build-apks
