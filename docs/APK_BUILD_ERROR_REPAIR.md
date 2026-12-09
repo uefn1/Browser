@@ -177,7 +177,7 @@ test -s dist/v8-android-arm64/lib/arm64-v8a/libv8_monolith.a
 
 ## 4. APK側のSDK取得と検査
 
-APKワークフローは、mainブランチにある最新の成功済みSDKビルドを取得する。古い成功runを誤選択しないよう、run一覧を作成日時でソートして最新を選ぶ。
+APKワークフローは、V8 SDKビルドの成功完了イベントを起点として実行する。mainへの通常pushだけではAPKビルドを開始せず、V8ビルドが完了する前に古い成功済みV8 SDKを取得する競合を防ぐ。workflow_runイベントでは検索で「最新成功run」を推測せず、イベント元のV8 run IDをそのままartifact取得に使用する。タグpushと手動実行では、成功済みV8 runから取得する。SpiderMonkey SDKは成功済みの最新runから取得し、必須ヘッダー・共有ライブラリを検証する。
 
 V8 SDKについて確認する項目:
 
@@ -288,6 +288,37 @@ APK workflow
 ```
 
 調査では、ログの最後のエラーだけでなく、最初に発生したエラーを根本原因として追跡する。失敗したrun ID、commit SHA、job名、最初のエラー、修正内容を記録する。
+
+### 4.1 APKとV8ワークフローの起動順序
+
+発生したログ:
+
+```text
+cat: app/src/main/cpp/third_party/v8/NDK_VERSION: No such file or directory
+Process completed with exit code 1.
+```
+
+原因:
+
+- APKワークフローがmainへのpushで即時起動していた。
+- その時点で新しいV8 SDKビルドはまだ実行中だった。
+- APK側は最新の成功済みV8 runを検索したため、過去のSDK artifact（NDK_VERSIONを含まない旧形式）を取得した。
+- ファイル検査自体は正しく、欠落したメタデータを見逃さず停止していた。
+
+修正:
+
+- mainへの通常pushによるAPKの早期起動を停止。
+- V8 SDKワークフローの成功完了イベントをAPKビルドの起点に変更。
+- workflow_runイベントでは、イベント元のrun IDを使って同じrunのV8 artifactを取得する。
+- SpiderMonkey完了イベント単独ではAPKを起動しない。
+- タグpushと手動実行は従来どおり利用可能とし、手動・タグの場合は成功済みV8 SDKを取得する。
+- SDKメタデータ検査は維持し、古い不完全なSDKを成功扱いにしない。
+
+### 4.2 sdkmanagerライセンス処理のpipefail
+
+V8ワークフローでは `set -euo pipefail` のもとで `yes | sdkmanager --licenses` をそのまま実行すると、sdkmanager側が正常終了してもyesがSIGPIPEで終了し、パイプ全体が失敗扱いになる場合がある。
+
+修正後は `PIPESTATUS[1]` でsdkmanager自身の終了コードを確認し、yes側のSIGPIPEを誤ってビルド失敗と判定しない。
 
 ## 8. 現在の対応状況
 
