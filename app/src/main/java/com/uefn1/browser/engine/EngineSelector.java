@@ -35,7 +35,7 @@ public final class EngineSelector {
             }
             if (!allowFallback) return new Selection(null, "manual engine unavailable or incompatible");
         }
-        compatible.sort(Comparator.comparing(a -> a.describe().getId()));
+        compatible.sort(Comparator.comparingInt(a -> {\n            String id = a.describe().getId();\n            // V8 is the primary engine until measured profiles are available.\n            if ("v8".equals(id)) return 0;\n            if ("javascriptcore".equals(id)) return 1;\n            if ("spidermonkey".equals(id)) return 2;\n            return 10;\n        }).thenComparing(a -> a.describe().getId()));
         if (compatible.isEmpty()) return new Selection(null, "no compatible ready engine");
         return new Selection(compatible.get(0),
                 mode == Mode.MANUAL ? "manual pin unavailable; explicit fallback used" : "compatible ready engine; deterministic default");
