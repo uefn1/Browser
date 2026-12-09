@@ -190,7 +190,7 @@ jobs:
           )
           if gh release view "$release_tag" >/dev/null 2>&1; then
             gh release upload "$release_tag" "${release_assets[@]}" --clobber
-            gh release edit "$release_tag" --title "$release_title" --notes "Single-app ARM64 APK. Engine SDK provenance is recorded in build-state.json."
+            gh release edit "$release_tag" --title "$release_title" --notes "Single-app ARM64 APK. Engine SDK provenance is recorded in build-state.txt."
           else
-            gh release create "$release_tag" "${release_assets[@]}" --target "$(git rev-parse HEAD)" --title "$release_title" --notes "Single-app ARM64 APK. Engine SDK provenance is recorded in build-state.json."
+            gh release create "$release_tag" "${release_assets[@]}" --target "$(git rev-parse HEAD)" --title "$release_title" --notes "Single-app ARM64 APK. Engine SDK provenance is recorded in build-state.txt."
           fi
