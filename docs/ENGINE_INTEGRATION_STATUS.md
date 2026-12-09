@@ -2,55 +2,61 @@
 
 Updated: 2026-12-09
 
-This status separates registered contracts, source implementations, packaged native libraries, and verified Android runtime execution.
+This file distinguishes source code, SDK artifacts, APK packaging, and verified Android execution.
 
-## Application and service wiring
+## Application and pipeline wiring
 
-- BrowserApplication creates the process-wide registry and manager.
-- EngineBootstrap registers the three JavaScript adapters and initial platform/domain adapters.
-- EngineManager.getReadyEngine(type, domain) exposes typed ready engines.
-- BrowserEnginePipeline connects network fetch to HTML parsing and CSS parsing to style resolution and layout using immutable JSON snapshots and generation IDs; it also routes standalone JS evaluation through the selector.\n- MainActivity exposes persistent AUTO/V8/JSC/SpiderMonkey selection. The setting applies to BrowserEnginePipeline only, not WebView internal scripts.
-- Initialization failures are isolated per adapter.
+- BrowserApplication owns EngineRegistry, EngineManager and persistent AUTO/PINNED settings.
+- EngineBootstrap registers V8, JavaScriptCore, SpiderMonkey and platform/domain adapters.
+- Native JavaScript runtime creation, evaluation and destruction are serialized on one dedicated engine thread.
+- BrowserEnginePipeline connects HTTP(S) navigation → HTML snapshot → linked/inline CSS fetch and parse → style resolution → block layout → Canvas display-list rendering.
+- Navigation IDs are propagated to transport and parser cancellation.
+- Image decode, font shaping/measurement and media inspection have typed pipeline entry points.
+- MainActivity exposes AUTO/V8/JSC/SpiderMonkey selection. It only selects the standalone BrowserEnginePipeline JS runtime; WebView's internal JS remains WebView-owned.
 
-## Domain engines currently implemented
+## Domain adapters
 
-| Domain | Implementation | Known limits |
+| Domain | Current adapter | Status / limits |
 |---|---|---|
-| HTML parser | jsoup-based streaming input and bounded DOM JSON snapshot | Not a complete browser DOM/script integration |
-| CSS parser | Rule/declaration parser | Limited selector subset; at-rules and full CSS syntax not supported |
-| Style resolver | Basic tag/class/id/inline cascade | Not full CSS cascade, pseudo selectors or invalidation |
-| Layout | Initial block-flow layout | No Flexbox/Grid/full inline formatting |
-| Graphics | Android Canvas display-list backend | CPU renderer, no GPU/Vulkan compositor |
-| Network | HTTP(S) fetch, timeouts and body-size cap | No integrated browser cookie/cache/HTTP3 policy or streaming cancellation |
-| Image | Bounded BitmapFactory decoding | Full format/color-management conformance not verified |
-| Media | Android metadata inspection | Playback/decoder pipeline not connected |
-| Font | Android Paint measurement | Not full OpenType shaping/bidi/fallback |
-| WebAssembly | Interface only | No runtime implementation |
+| HTML parser | jsoup streaming adapter | Bounded JSON DOM snapshot; no browser DOM/script scheduling |
+| CSS parser | Basic CSS rule parser | Limited selector/declaration subset; no full CSSOM or @rules |
+| Style resolver | Basic cascade | tag/class/id/inline subset; no full cascade/invalidation |
+| Layout | Basic block-flow | No Flexbox/Grid/full inline formatting |
+| Graphics | Android Canvas display-list | CPU path only; no GPU/Vulkan compositor |
+| Network | Android HTTP(S) | Timeout, body cap, Navigation-ID cancellation; cookie/cache/HTTP2/3 policy not integrated |
+| Image | Android BitmapFactory | Bounded decode; format/color conformance not complete |
+| Media | Android MediaMetadataRetriever | Metadata only; playback pipeline not implemented |
+| Font | Android Paint | Basic metrics/glyph run; full shaping/bidi/fallback not implemented |
+| WebAssembly | Interface contract | No concrete runtime |
 
 ## JavaScript engines
 
-| Engine | Code in repository | Native runtime status |
+| Engine | Source / SDK | APK / runtime state |
 |---|---|---|
-| V8 | Java Adapter, JNI C++ Isolate/Context bridge source, optional CMake target, pinned source-build workflow | SDK artifact has not been built/verified; libbrowser_v8.so not confirmed in APK |
-| JavaScriptCore | Adapter, JNI C API bridge source, CMake target, Android JSC AAR dependency | APK build passed with JSC AAR and JNI target; on-device load/evaluation smoke test not yet run |
-| SpiderMonkey | Adapter and pinned Android ARM64 build workflow | Current workflow is running at source-fetch stage; no packaged library or JNI bridge yet |
+| JavaScriptCore | jsc-android AAR + JNI C API bridge + CMake target | Prior APK build confirmed libjsc.so and libbrowser_jsc.so packaging. Device runtime smoke test remains outstanding. |
+| SpiderMonkey | Pinned Firefox source; Android ARM64 SDK workflow completed successfully and uploaded an approximately 90 MB SDK artifact. JSAPI JNI bridge and optional CMake target added. | First SDK-enabled APK build failed because SpiderMonkey headers require C++20 while the app was configured for C++17. C++20 fix is being applied; no APK packaging or device runtime verification yet. |
+| V8 | Pinned V8 source; Isolate/Context JNI bridge and optional CMake target; Android ARM64 SDK workflow is running. | SDK artifact and APK integration not yet confirmed. |
 
-The JSC dependency is the React Native Community prebuilt JavaScriptCore Android package. Mozilla's official build documentation describes Android aarch64 SpiderMonkey builds using the GeckoView Android bootstrap and aarch64-linux-android target. The repository workflow follows that route but still needs a successful run.
+## AUTO benchmark
+
+- A side-effect-free arithmetic suite performs two warmups and five measured runs for each ready JavaScript adapter.
+- Median latency is persisted by ABI and Android API.
+- AUTO uses measured latency only when every currently compatible ready engine has a valid score; otherwise it uses deterministic V8 → JSC → SpiderMonkey priority rather than treating missing data as fast.
+- Device benchmark validity and temperature/power controls remain unverified; the current profile is a first synthetic benchmark, not a browser workload suite.
 
 ## Browser rendering boundary
 
-The UI still renders pages using Android WebView. The new pipeline provides independent fetch/parse/style/layout services but has not replaced WebView rendering. WebView's internal JavaScript runtime is not routed through the registered adapters.
+MainActivity still renders pages using Android WebView. The independent pipeline is an initial parallel implementation and does not yet replace WebView. WebView scripts are not intercepted by these adapters.
 
-## Important missing requirements
+## Outstanding specification requirements
 
-- JS event loop, Promise microtask checkpoints, Web APIs, DOM bindings and Workers
-- Real SpiderMonkey JSAPI/JNI bridge and a successful Android ARM64 SDK artifact
-- V8 SDK artifact, final JNI shared library packaging and runtime smoke test
-- JSC runtime smoke test and confirmation of packaged ABI symbols
+- Runtime/realm lifecycle state reporting, structured EngineError and complete cancellation/timeout/ownership conformance tests
+- Browser event loop, Promise microtask checkpoints, timers, DOM bindings, Web APIs and Workers
+- Android runtime smoke tests for JSC, SpiderMonkey and V8
 - WebAssembly runtime
 - Full CSS/layout conformance and GPU compositor
-- Cookie/cache/TLS policy integration and network cancellation
-- Lifecycle/registry/selector JUnit test source exists but was not executed: Maven Central returned HTTP 429 during test dependency resolution. Cancellation, timeout, fallback and domain contract tests remain incomplete.
-- Device-specific benchmark records and measured AUTO selection
+- Browser cookie/cache/TLS policy, HTTP/2/3 and full streaming cancellation
+- Benchmark profiles with full device/engine/build metadata, p90/variance/memory and workload coverage
+- JUnit suite execution (previous Maven Central dependency resolution returned HTTP 429)
 
-No engine is considered fully integrated until its binary is packaged and Android runtime tests pass.
+An engine is not called fully integrated until its native binary is packaged and Android runtime tests pass.

@@ -49,7 +49,13 @@ public final class PlatformNetworkEngine implements NetworkEngine {
                     throw new IllegalArgumentException("Only HTTP(S) URLs are allowed");
                 connection = (HttpURLConnection) url.openConnection();
                 if (cancelled.contains(request.navigationId)) throw new java.util.concurrent.CancellationException("Navigation cancelled");
-                active.computeIfAbsent(request.navigationId, id -> ConcurrentHashMap.newKeySet()).add(connection);
+                Set<HttpURLConnection> requestConnections = active.computeIfAbsent(
+                        request.navigationId, id -> ConcurrentHashMap.newKeySet());
+                requestConnections.add(connection);
+                if (cancelled.contains(request.navigationId)) {
+                    connection.disconnect();
+                    throw new java.util.concurrent.CancellationException("Navigation cancelled");
+                }
                 connection.setRequestMethod(request.method == null ? "GET" : request.method);
                 connection.setConnectTimeout(10000);
                 connection.setReadTimeout(15000);

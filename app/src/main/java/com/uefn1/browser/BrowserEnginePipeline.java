@@ -53,6 +53,7 @@ public final class BrowserEnginePipeline {
     private final CompletionStage<List<String>> initialization;
     private final EngineSelectionPreferences selectionPreferences;
     private final Set<Long> cancelledNavigations = ConcurrentHashMap.newKeySet();
+    private final Set<Long> activeNavigations = ConcurrentHashMap.newKeySet();
 
     public BrowserEnginePipeline(EngineManager manager, CompletionStage<List<String>> initialization,
             EngineSelectionPreferences selectionPreferences) {
@@ -76,7 +77,9 @@ public final class BrowserEnginePipeline {
     /** Fetches HTML, parses it, retrieves linked stylesheets concurrently, then parses combined CSS. */
     public CompletionStage<PageSnapshot> loadDocument(String url, long navigationId) {
         cancelledNavigations.remove(navigationId);
+        activeNavigations.add(navigationId);
         return initialization.thenCompose(failures -> {
+            ensureNavigationActive(navigationId);
             NetworkEngine network=manager.getReadyEngine(NetworkEngine.class, EngineDomain.NETWORK);
             HtmlParserEngine parser=manager.getReadyEngine(HtmlParserEngine.class, EngineDomain.HTML_PARSER);
             CssParserEngine cssParser=manager.getReadyEngine(CssParserEngine.class, EngineDomain.CSS_PARSER);
@@ -97,6 +100,9 @@ public final class BrowserEnginePipeline {
                                         })));
             });
             return load.whenComplete((page, error) -> network.endNavigation(navigationId));
+        }).whenComplete((page, error) -> {
+            activeNavigations.remove(navigationId);
+            cancelledNavigations.remove(navigationId);
         });
     }
 
@@ -254,6 +260,7 @@ public final class BrowserEnginePipeline {
     }
 
     public void cancelNavigation(long navigationId) {
+        if (!activeNavigations.contains(navigationId)) return;
         cancelledNavigations.add(navigationId);
         try { manager.getReadyEngine(NetworkEngine.class, EngineDomain.NETWORK).cancel(navigationId); }
         catch (IllegalStateException ignored) { }
