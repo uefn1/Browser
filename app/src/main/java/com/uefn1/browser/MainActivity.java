@@ -1,6 +1,7 @@
 package com.uefn1.browser;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -24,6 +25,7 @@ public final class MainActivity extends Activity {
     private WebView webView;
     private EditText address;
     private ProgressBar progress;
+    private TextView engineButton;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -58,6 +60,14 @@ public final class MainActivity extends Activity {
         toolbar.addView(go, new LinearLayout.LayoutParams(dp(58), dp(46)));
         go.setOnClickListener(v -> navigate());
 
+        engineButton = new TextView(this);
+        engineButton.setTextSize(12);
+        engineButton.setTextColor(Color.rgb(35, 70, 120));
+        engineButton.setGravity(Gravity.CENTER);
+        engineButton.setText("JS: AUTO");
+        toolbar.addView(engineButton, new LinearLayout.LayoutParams(dp(70), dp(46)));
+        engineButton.setOnClickListener(v -> showEngineSelection());
+
         root.addView(toolbar);
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);
@@ -89,6 +99,7 @@ public final class MainActivity extends Activity {
         webView.setBackgroundColor(Color.WHITE);
         root.addView(webView, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
+        updateEngineButton();
 
         address.setOnEditorActionListener((v, action, event) -> {
             if (action == EditorInfo.IME_ACTION_GO ||
@@ -101,6 +112,41 @@ public final class MainActivity extends Activity {
 
         if (state != null) webView.restoreState(state);
         else webView.loadUrl("https://www.google.com/");
+    }
+
+    private void showEngineSelection() {
+        BrowserApplication app = (BrowserApplication) getApplication();
+        com.uefn1.browser.engine.EngineSelectionPreferences preferences = app.getEngineSelectionPreferences();
+        String[] labels = {"自動選択（AUTO）", "V8", "JavaScriptCore", "SpiderMonkey"};
+        String[] ids = {null, "v8", "javascriptcore", "spidermonkey"};
+        int selected = 0;
+        if (preferences.getMode() == com.uefn1.browser.engine.EngineSelector.Mode.MANUAL) {
+            for (int i = 1; i < ids.length; i++) if (ids[i].equals(preferences.getPinnedEngineId())) selected = i;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("JavaScriptエンジン")
+                .setMessage("BrowserEnginePipeline経由の処理に適用します。WebView内のJavaScriptエンジンは切り替わりません。")
+                .setSingleChoiceItems(labels, selected, (dialog, which) -> {
+                    if (which == 0) preferences.selectAuto();
+                    else preferences.pin(ids[which], false);
+                    updateEngineButton();
+                    dialog.dismiss();
+                })
+                .setNegativeButton("閉じる", null)
+                .show();
+    }
+
+    private void updateEngineButton() {
+        if (engineButton == null) return;
+        BrowserApplication app = (BrowserApplication) getApplication();
+        com.uefn1.browser.engine.EngineSelectionPreferences preferences = app.getEngineSelectionPreferences();
+        if (preferences.getMode() == com.uefn1.browser.engine.EngineSelector.Mode.AUTO) {
+            engineButton.setText("JS: AUTO");
+        } else {
+            String id = preferences.getPinnedEngineId();
+            String label = "v8".equals(id) ? "V8" : "javascriptcore".equals(id) ? "JSC" : "SM";
+            engineButton.setText("JS: " + label);
+        }
     }
 
     private void navigate() {
