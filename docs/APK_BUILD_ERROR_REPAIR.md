@@ -72,6 +72,19 @@ clang++: error: linker command failed
 - V8のcompile commandだけでなく、archive内のobject、V8側のlink command、APK側のLLD version、最初に失敗したsymbol/objectを比較する必要がある。
 - APKのnative linkが成功するまでは、この問題を解決済みとしない。
 
+追加で確認したV8 SDK build failure:
+- GitHub Actions run `48334453614` の失敗ログでは、NDK `27.2.12479018` の実際のClangは `18.0.3` だった。
+- V8 GN設定は `clang_base_path` をNDKへ向けていたが、GNの `clang_version` は既定値 `24` のままだった。
+- V8のMetagenは `$clang_base_path/lib/clang/$clang_version/include/stddef.h` を入力として要求するため、存在しない `lib/clang/24/include/stddef.h` を探してNinjaが停止した。
+- これはNDK download失敗ではなく、Clang実体とClang resource directory versionの不一致である。
+
+修正:
+- NDKの `clang++ --version` からmajor versionを取得する。
+- そのmajor versionに対応する `lib/clang/<major>/include/stddef.h` の存在を先に確認する。
+- GNに `clang_base_path` と `clang_version` の両方を明示する。
+- 生成された `args.gn` に両方の値が反映されたことを確認してからNinjaを実行する。
+- これによりMetagenのヘッダー探索失敗は防止できる見込みだが、後続のV8 compile/link成功は新しいActions runで検証する。
+
 ### 2.3 Stale SDK artifact / 古いSDK成果物の取得
 
 過去のAPK workflowは、mainへのpush直後に最新の成功済みV8 artifactを検索していた。新しいV8 buildが実行中の場合、以前の成功runから古いSDKを取得し、次のエラーで停止した。
