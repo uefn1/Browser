@@ -53,6 +53,7 @@ public final class BasicLayoutEngine implements LayoutEngine {
         ownWidth = Math.min(ownWidth, Math.max(0,width-marginLeft-marginRight));
         float cursor = y + marginTop + paddingTop;
         JSONArray children = node.optJSONArray("children");
+        StringBuilder textContent = new StringBuilder();
         if (children != null) {
             for (int i=0;i<children.length();i++) {
                 JSONObject child=children.optJSONObject(i);
@@ -65,6 +66,8 @@ public final class BasicLayoutEngine implements LayoutEngine {
                         int charsPerLine=Math.max(1,(int)(ownWidth/Math.max(1,font*0.5f)));
                         int lines=Math.max(1,(int)Math.ceil((double)text.length()/charsPerLine));
                         cursor += lines*lineHeight;
+                        if (textContent.length() > 0) textContent.append(" ");
+                        textContent.append(text);
                     }
                 } else {
                     cursor=layoutNode(child,x+marginLeft+paddingLeft,cursor,
@@ -77,7 +80,9 @@ public final class BasicLayoutEngine implements LayoutEngine {
         float height=explicitHeight>=0?explicitHeight:contentHeight+paddingTop+paddingBottom;
         float top=y+marginTop;
         boxes.put(new JSONObject().put("tag",node.optString("tag"))
-                .put("x",x+marginLeft).put("y",top).put("width",ownWidth).put("height",height));
+                .put("x",x+marginLeft).put("y",top).put("width",ownWidth).put("height",height)
+                .put("text",textContent.toString())
+                .put("style",style == null ? new JSONObject() : new JSONObject(style.toString())));
         return top+height+marginBottom;
     }
     private static float px(JSONObject style,String key,float fallback) {
