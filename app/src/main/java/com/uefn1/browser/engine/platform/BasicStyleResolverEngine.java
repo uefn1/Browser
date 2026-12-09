@@ -44,25 +44,43 @@ public final class BasicStyleResolverEngine implements StyleResolverEngine {
         String tag = node.optString("tag", "");
         JSONObject attrs = node.optJSONObject("attrs");
         Map<String,String> values = new HashMap<>();
-        for (String key : new String[]{"color","font-size","font-family","font-weight","line-height","visibility"})
+        for (String key : new String[]{"color","font-size","font-family","font-weight","line-height","visibility"}) {
             if (inherited.containsKey(key)) values.put(key, inherited.get(key));
-        if (rules != null) for (int i=0;i<rules.length();i++) {
-            JSONObject rule = rules.getJSONObject(i);
-            if (matches(tag, attrs, rule.optString("selector"))) {
-                JSONObject declarations = rule.optJSONObject("declarations");
-                if (declarations != null) {\n                    java.util.Iterator<String> keys = declarations.keys();\n                    while (keys.hasNext()) { String key = keys.next(); values.put(key, declarations.optString(key)); }\n                }
+        }
+        if (rules != null) {
+            for (int i=0; i<rules.length(); i++) {
+                JSONObject rule = rules.getJSONObject(i);
+                if (matches(tag, attrs, rule.optString("selector"))) {
+                    JSONObject declarations = rule.optJSONObject("declarations");
+                    if (declarations != null) {
+                        java.util.Iterator<String> keys = declarations.keys();
+                        while (keys.hasNext()) {
+                            String key = keys.next();
+                            values.put(key, declarations.optString(key));
+                        }
+                    }
+                }
             }
         }
         JSONObject inline = attrs == null ? null : parseInline(attrs.optString("style", ""));
-        if (inline != null) {\n            java.util.Iterator<String> keys = inline.keys();\n            while (keys.hasNext()) { String key = keys.next(); values.put(key, inline.optString(key)); }\n        }
-        JSONObject style = new JSONObject(); for (Map.Entry<String,String> entry : values.entrySet()) style.put(entry.getKey(), entry.getValue());
+        if (inline != null) {
+            java.util.Iterator<String> keys = inline.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                values.put(key, inline.optString(key));
+            }
+        }
+        JSONObject style = new JSONObject();
+        for (Map.Entry<String,String> entry : values.entrySet()) style.put(entry.getKey(), entry.getValue());
         JSONObject result = new JSONObject().put("tag", tag).put("style", style);
         JSONArray children = node.optJSONArray("children"), output = new JSONArray();
-        if (children != null) for (int i=0;i<children.length();i++) {
-            JSONObject child = children.optJSONObject(i);
-            if (child == null) continue;
-            if (child.has("text")) output.put(new JSONObject().put("text", child.optString("text")));
-            else output.put(resolveNode(child, rules, values, depth+1));
+        if (children != null) {
+            for (int i=0; i<children.length(); i++) {
+                JSONObject child = children.optJSONObject(i);
+                if (child == null) continue;
+                if (child.has("text")) output.put(new JSONObject().put("text", child.optString("text")));
+                else output.put(resolveNode(child, rules, values, depth+1));
+            }
         }
         result.put("children", output);
         return result;
