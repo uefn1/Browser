@@ -2,13 +2,12 @@ name: Android APK
 
 on:
   push:
-    branches: [main]
     tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
   workflow_run:
-    workflows: ["Build V8 for Android ARM64", "Build SpiderMonkey for Android ARM64"]
+    workflows: ["Build V8 for Android ARM64"]
     types: [completed]
     branches: [main]
 
@@ -36,7 +35,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/v8-android.yml/runs?per_page=100" --jq '[.workflow_runs[] | select(.head_branch == "main" and .conclusion == "success")] | sort_by(.created_at) | last.id // empty')"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_run" ]]; then
+            run_id="${{ github.event.workflow_run.id }}"
+            test "${{ github.event.workflow_run.conclusion }}" = "success"
+          else
+            run_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/v8-android.yml/runs?per_page=100" --jq '[.workflow_runs[] | select(.head_branch == "main" and .conclusion == "success")] | sort_by(.created_at) | last.id // empty')"
+          fi
           test -n "$run_id" || { echo "No successful V8 SDK build exists; refusing to create a partial APK."; exit 1; }
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
 
