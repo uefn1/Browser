@@ -22,6 +22,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -90,6 +91,7 @@ jobs:
           set -euo pipefail
           test -s app/src/main/cpp/third_party/v8/include/v8.h
           test -s app/src/main/cpp/third_party/v8/lib/arm64-v8a/libv8_monolith.a
+          test "$(cat app/src/main/cpp/third_party/v8/V8_COMMIT)" = "89da89877128f3f42d4d44cd40779e0973588448"
           test -s app/src/main/cpp/third_party/spidermonkey/include/jsapi.h
           test -n "$(find app/src/main/cpp/third_party/spidermonkey/lib/arm64-v8a -maxdepth 1 -name 'libmozjs*.so' -print -quit)"
           echo "V8 and SpiderMonkey SDKs are both present; one-app packaging is mandatory."
