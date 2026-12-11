@@ -81,6 +81,9 @@ jobs:
           # V8's standalone DEPS may not materialize Chromium's prebuilt
           # compiler until hooks are explicitly run.
           gclient runhooks --force
+          # Run the pinned V8 checkout's own Chromium Clang updater explicitly.
+          # Some standalone gclient configurations do not execute this hook.
+          python3 v8/tools/clang/scripts/update.py
           test -f "$DEPOT_TOOLS_DIR/python3_bin_reldir.txt"
           git -C v8 rev-parse HEAD | grep -Fx "$V8_COMMIT"
           test -x v8/third_party/llvm-build/Release+Asserts/bin/clang++ || {
