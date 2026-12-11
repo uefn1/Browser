@@ -62,6 +62,10 @@ jobs:
           MOZBUILD_STATE_PATH: ${{ runner.temp }}/mozbuild
         run: |
           set -euo pipefail
+          # mozboot's NDK installer uses unzip without -o. Remove a partial or
+          # previously cached NDK first so CI never waits for an overwrite prompt.
+          rm -rf "$MOZBUILD_STATE_PATH/android-ndk-r30"
+          rm -f "$MOZBUILD_STATE_PATH/android-ndk-r30-linux.zip"
           ./mach --no-interactive bootstrap --application-choice="GeckoView/Firefox for Android"
           echo "MOZBUILD_STATE_PATH=$MOZBUILD_STATE_PATH" >> "$GITHUB_ENV"
 
