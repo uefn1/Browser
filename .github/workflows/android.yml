@@ -8,23 +8,52 @@ on:
       - ".github/workflows/v8-android.yml"
       - ".github/workflows/spidermonkey-android.yml"
   workflow_dispatch:
+  workflow_run:
+    workflows:
+      - "Build V8 for Android ARM64"
+      - "Build SpiderMonkey for Android ARM64"
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: write
 
 concurrency:
-  group: android-${{ github.ref }}
+  group: android-${{ github.event.workflow_run.head_branch || github.ref }}
   cancel-in-progress: false
 
 jobs:
+  check-sdks:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - name: Check persistent SDK releases
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "engine-sdk-v8-89da89877128f3f42d4d44cd40779e0973588448" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \\
+            && gh release view "engine-sdk-spidermonkey-79ef9b8f93e4522d4c0984b37e54ece74c0795d4" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Both prebuilt engine SDK releases are not available yet."
+          fi
+
   build:
+    needs: check-sdks
+    if: needs.check-sdks.outputs.ready == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - name: Checkout browser sources
         uses: actions/checkout@v6
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 1
 
       - name: Download persistent prebuilt engine SDK releases
@@ -100,7 +129,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          GITHUB_SHA="$(git rev-parse HEAD)" cargo run --release --manifest-path tools/build-orchestrator/Cargo.toml -- validate-sdks
+          cargo run --release --manifest-path tools/build-orchestrator/Cargo.toml -- validate-sdks
 
       - name: Build unsigned Release APK
         run: cargo run --release --manifest-path tools/build-orchestrator/Cargo.toml -- build-apks
@@ -119,13 +148,13 @@ jobs:
           retention-days: 14
 
       - name: Publish unsigned GitHub Release asset
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        if: github.event_name == 'workflow_run' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+          if [[ "$GITHUB_REF" == "refs/heads/main" || "${{ github.event_name }}" == "workflow_run" ]]; then
             release_tag="latest"
             release_title="Latest Android Browser APK (unsigned)"
             git tag -f "$release_tag" "$(git rev-parse HEAD)"
