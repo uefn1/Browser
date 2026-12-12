@@ -1,0 +1,123 @@
+name: Build ANGLE Android ARM64
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: angle-android-arm64
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      ANGLE_COMMIT: "1e2fafa5dc006313408f7366dab74f29b40638fa"
+    steps:
+      - name: Free runner disk space
+        shell: bash
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/system-images
+          df -h
+
+      - name: Checkout depot_tools
+        shell: bash
+        run: |
+          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$HOME/depot_tools"
+          echo "$HOME/depot_tools" >> "$GITHUB_PATH"
+          echo "DEPOT_TOOLS_UPDATE=0" >> "$GITHUB_ENV"
+
+      - name: Fetch ANGLE and sync Android dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir angle-checkout
+          cd angle-checkout
+          "$HOME/depot_tools/fetch" angle
+          cd src
+          git checkout "$ANGLE_COMMIT"
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("../.gclient")
+          s = p.read_text()
+          if "target_os" not in s:
+              s = s.rstrip() + "\ntarget_os = ['android']\n"
+          p.write_text(s)
+          PY
+          gclient sync --no-history
+          gclient runhooks
+          test "$(git rev-parse HEAD)" = "$ANGLE_COMMIT"
+
+      - name: Configure optimized Android ARM64 Vulkan build
+        working-directory: angle-checkout/src
+        shell: bash
+        run: |
+          set -euo pipefail
+          gn gen out/Android --args='
+            target_os = "android"
+            target_cpu = "arm64"
+            android32_ndk_api_level = 26
+            android64_ndk_api_level = 26
+            arm_control_flow_integrity = "none"
+            is_component_build = false
+            is_debug = false
+            is_official_build = true
+            symbol_level = 0
+            strip_debug_info = true
+            angle_enable_vulkan = true
+            angle_enable_gl = false
+            angle_enable_vulkan_validation_layers = false
+            use_thin_lto = true
+            thin_lto_enable_optimizations = true
+          '
+          gn args out/Android --list | grep -E 'target_cpu|angle_enable_vulkan|is_official_build'
+
+      - name: Build ANGLE
+        working-directory: angle-checkout/src
+        shell: bash
+        run: |
+          set -euo pipefail
+          autoninja -C out/Android
+          find out/Android -type f -name '*.so' -print
+          find out/Android -type f -name '*.so' -print0 | while IFS= read -r -d '' f; do
+            readelf -h "$f" | grep -Eq 'Machine:.*AArch64'
+          done
+
+      - name: Package ANGLE SDK and provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$GITHUB_WORKSPACE/angle-sdk-android-arm64"
+          mkdir -p "$ROOT/lib/arm64-v8a" "$ROOT/share/licenses"
+          find angle-checkout/src/out/Android -type f -name '*.so' -exec cp -v {} "$ROOT/lib/arm64-v8a/" \;
+          cp angle-checkout/src/LICENSE "$ROOT/share/licenses/ANGLE-LICENSE"
+          cat > "$ROOT/ENGINE_SDK_MANIFEST.txt" <<EOF
+          SDK_SCHEMA=1
+          ABI=arm64-v8a
+          ANDROID_API_MIN=26
+          ANGLE_COMMIT=$ANGLE_COMMIT
+          GPU_BACKEND=Vulkan
+          ARTIFACT_KIND=ANDROID_ARM64_SHARED_LIBRARIES
+          NOTE=ANGLE libraries are packaged only; Android driver selection and browser compositor integration remain separate.
+          EOF
+          (cd "$ROOT" && find . -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          tar -czf angle-android-arm64.tar.gz "$ROOT"
+          sha256sum angle-android-arm64.tar.gz > angle-android-arm64.tar.gz.sha256
+
+      - name: Publish individual ANGLE release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="engine-angle-android-arm64"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" angle-android-arm64.tar.gz angle-android-arm64.tar.gz.sha256 --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" angle-android-arm64.tar.gz angle-android-arm64.tar.gz.sha256 --repo "$GITHUB_REPOSITORY" \
+              --title "ANGLE Android ARM64 SDK" \
+              --notes "ANGLE Android ARM64 Vulkan build from pinned commit $ANGLE_COMMIT. Packaging does not enable ANGLE as the system GLES driver; app-side EGL/GLES integration is separate."
+          fi
