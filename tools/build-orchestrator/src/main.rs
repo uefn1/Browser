@@ -56,7 +56,7 @@ struct BuildState {
 impl BuildState {
     fn write(&self) -> Result<(), String> {
         let mut lines = vec![
-            "schema=2".to_owned(),
+            "schema=3".to_owned(),
             format!("stage={}", self.stage.as_str()),
             format!("repository_commit={}", self.repository_commit),
             format!("v8_run_id={}", self.v8_run_id),
@@ -89,7 +89,7 @@ impl BuildState {
                 }
             }
         }
-        if fields.get("schema").map(String::as_str) != Some("2") {
+        if fields.get("schema").map(String::as_str) != Some("3") {
             return Err("Unsupported or missing build-state schema".into());
         }
         let get = |key: &str| fields.get(key).cloned().ok_or_else(|| format!("Missing build-state field: {key}"));
