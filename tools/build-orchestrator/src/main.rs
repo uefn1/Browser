@@ -6,7 +6,9 @@ use std::{
     process::{Command, Stdio},
 };
 
-const V8_COMMIT: &str = "89da89877128f3f42d4d44cd40779e0973588448";
+const V8_VERSION: &str = "15.7.112.23";
+const V8_SOURCE_RELEASE: &str = "v15.7.112.23-7";
+const V8_SOURCE_REPOSITORY: &str = "haroel/v8-build";
 const FIREFOX_COMMIT: &str = "79ef9b8f93e4522d4c0984b37e54ece74c0795d4";
 const NDK_VERSION: &str = "27.2.12479018";
 const ABI: &str = "arm64-v8a";
@@ -44,9 +46,8 @@ struct BuildState {
     repository_commit: String,
     abi: String,
     ndk_version: String,
-    clang_version: String,
-    v8_clang_version: String,
-    v8_commit: String,
+    v8_version: String,
+    v8_source_release: String,
     firefox_commit: String,
     sdk_sha256: BTreeMap<String, String>,
 }
@@ -54,14 +55,13 @@ struct BuildState {
 impl BuildState {
     fn write(&self) -> Result<(), String> {
         let mut lines = vec![
-            "schema=3".to_owned(),
+            "schema=4".to_owned(),
             format!("stage={}", self.stage.as_str()),
             format!("repository_commit={}", self.repository_commit),
             format!("abi={}", self.abi),
             format!("ndk_version={}", self.ndk_version),
-            format!("clang_version={}", self.clang_version.replace('\n', " ")),
-            format!("v8_clang_version={}", self.v8_clang_version),
-            format!("v8_commit={}", self.v8_commit),
+            format!("v8_version={}", self.v8_version),
+            format!("v8_source_release={}", self.v8_source_release),
             format!("firefox_commit={}", self.firefox_commit),
         ];
         for (path, hash) in &self.sdk_sha256 {
@@ -85,7 +85,7 @@ impl BuildState {
                 }
             }
         }
-        if fields.get("schema").map(String::as_str) != Some("3") {
+        if fields.get("schema").map(String::as_str) != Some("4") {
             return Err("Unsupported or missing build-state schema".into());
         }
         let get = |key: &str| fields.get(key).cloned().ok_or_else(|| format!("Missing build-state field: {key}"));
@@ -94,9 +94,8 @@ impl BuildState {
             repository_commit: get("repository_commit")?,
             abi: get("abi")?,
             ndk_version: get("ndk_version")?,
-            clang_version: get("clang_version")?,
-            v8_clang_version: get("v8_clang_version")?,
-            v8_commit: get("v8_commit")?,
+            v8_version: get("v8_version")?,
+            v8_source_release: get("v8_source_release")?,
             firefox_commit: get("firefox_commit")?,
             sdk_sha256: hashes,
         })
@@ -151,15 +150,13 @@ fn validate_sdks() -> Result<(), String> {
     for path in [
         "app/src/main/cpp/third_party/v8/include/v8.h",
         "app/src/main/cpp/third_party/v8/lib/arm64-v8a/libv8_monolith.a",
-        "app/src/main/cpp/third_party/v8/V8_COMMIT",
-        "app/src/main/cpp/third_party/v8/NDK_VERSION",
+        "app/src/main/cpp/third_party/v8/V8_VERSION",
+        "app/src/main/cpp/third_party/v8/V8_SOURCE_RELEASE",
+        "app/src/main/cpp/third_party/v8/V8_SOURCE_REPOSITORY",
         "app/src/main/cpp/third_party/v8/SDK_SCHEMA",
         "app/src/main/cpp/third_party/spidermonkey/SDK_SCHEMA",
         "app/src/main/cpp/third_party/v8/ABI",
         "app/src/main/cpp/third_party/spidermonkey/ABI",
-        "app/src/main/cpp/third_party/v8/NDK_CLANG_VERSION",
-        "app/src/main/cpp/third_party/v8/V8_CLANG_VERSION",
-        "app/src/main/cpp/third_party/v8/V8_CLANG_RESOURCE_DIR",
         "app/src/main/cpp/third_party/spidermonkey/include/jsapi.h",
         "app/src/main/cpp/third_party/spidermonkey/include/js-config.h",
         "app/src/main/cpp/third_party/spidermonkey/FIREFOX_COMMIT",
@@ -170,22 +167,20 @@ fn validate_sdks() -> Result<(), String> {
     let read_trimmed = |path: &str| -> Result<String, String> {
         fs::read_to_string(path).map(|s| s.trim().to_owned()).map_err(|e| format!("Cannot read {path}: {e}"))
     };
-    let v8_commit = read_trimmed("app/src/main/cpp/third_party/v8/V8_COMMIT")?;
-    let ndk = read_trimmed("app/src/main/cpp/third_party/v8/NDK_VERSION")?;
+    let v8_version = read_trimmed("app/src/main/cpp/third_party/v8/V8_VERSION")?;
+    let v8_source_release = read_trimmed("app/src/main/cpp/third_party/v8/V8_SOURCE_RELEASE")?;
+    let v8_source_repository = read_trimmed("app/src/main/cpp/third_party/v8/V8_SOURCE_REPOSITORY")?;
     let v8_schema = read_trimmed("app/src/main/cpp/third_party/v8/SDK_SCHEMA")?;
     let sm_schema = read_trimmed("app/src/main/cpp/third_party/spidermonkey/SDK_SCHEMA")?;
     let v8_abi = read_trimmed("app/src/main/cpp/third_party/v8/ABI")?;
     let sm_abi = read_trimmed("app/src/main/cpp/third_party/spidermonkey/ABI")?;
-    let clang = read_trimmed("app/src/main/cpp/third_party/v8/NDK_CLANG_VERSION")?;
-    let v8_clang = read_trimmed("app/src/main/cpp/third_party/v8/V8_CLANG_VERSION")?;
-    let v8_clang_resource = read_trimmed("app/src/main/cpp/third_party/v8/V8_CLANG_RESOURCE_DIR")?;
     let firefox = read_trimmed("app/src/main/cpp/third_party/spidermonkey/FIREFOX_COMMIT")?;
 
-    if v8_commit != V8_COMMIT {
-        return Err(format!("V8 revision mismatch: expected {V8_COMMIT}, got {v8_commit}"));
+    if v8_version != V8_VERSION {
+        return Err(format!("V8 version mismatch: expected {V8_VERSION}, got {v8_version}"));
     }
-    if ndk != NDK_VERSION {
-        return Err(format!("V8 NDK mismatch: expected {NDK_VERSION}, got {ndk}"));
+    if v8_source_release != V8_SOURCE_RELEASE || v8_source_repository != V8_SOURCE_REPOSITORY {
+        return Err(format!("V8 source release mismatch: expected {V8_SOURCE_REPOSITORY}@{V8_SOURCE_RELEASE}, got {v8_source_repository}@{v8_source_release}"));
     }
     if v8_schema != "2" || sm_schema != "2" {
         return Err(format!("Unsupported native SDK schema: V8={v8_schema}, SpiderMonkey={sm_schema}, expected 2"));
@@ -196,16 +191,6 @@ fn validate_sdks() -> Result<(), String> {
     if firefox != FIREFOX_COMMIT {
         return Err(format!("SpiderMonkey revision mismatch: expected {FIREFOX_COMMIT}, got {firefox}"));
     }
-    if !clang.contains("clang version") {
-        return Err(format!("Unexpected NDK Clang metadata: {clang}"));
-    }
-    if v8_clang.parse::<u32>().is_err() {
-        return Err(format!("Unexpected V8 Chromium Clang major version: {v8_clang}"));
-    }
-    if !v8_clang_resource.contains(&format!("/lib/clang/{v8_clang}")) {
-        return Err(format!("V8 Clang resource directory does not match version {v8_clang}: {v8_clang_resource}"));
-    }
-
     let sm_lib_dir = Path::new("app/src/main/cpp/third_party/spidermonkey/lib/arm64-v8a");
     let has_mozjs = fs::read_dir(sm_lib_dir).map_err(|e| format!("Cannot read {}: {e}", sm_lib_dir.display()))?
         .filter_map(Result::ok)
@@ -223,15 +208,14 @@ fn validate_sdks() -> Result<(), String> {
         stage: Stage::SdkValidated,
         repository_commit: required_env("GITHUB_SHA")?,
         abi: ABI.into(),
-        ndk_version: ndk,
-        clang_version: clang,
-        v8_clang_version: v8_clang,
-        v8_commit,
+        ndk_version: NDK_VERSION.into(),
+        v8_version,
+        v8_source_release,
         firefox_commit: firefox,
         sdk_sha256: hashes,
     };
     state.write()?;
-    println!("SDK_VALIDATED: ABI={ABI}, NDK={}, NDK Clang={}, V8 Clang={}, V8={}, SpiderMonkey={}", state.ndk_version, state.clang_version, state.v8_clang_version, state.v8_commit, state.firefox_commit);
+    println!("SDK_VALIDATED: ABI={ABI}, app NDK={}, prebuilt V8 {} ({}), SpiderMonkey={}", state.ndk_version, state.v8_version, state.v8_source_release, state.firefox_commit);
     println!("SDK file hashes recorded: {}", state.sdk_sha256.len());
     Ok(())
 }
@@ -240,7 +224,8 @@ fn verify_sdk_hashes(state: &BuildState) -> Result<(), String> {
     if state.abi != ABI {
         return Err(format!("Build-state ABI mismatch: expected {ABI}, got {}", state.abi));
     }
-    if state.ndk_version != NDK_VERSION || state.v8_commit != V8_COMMIT || state.firefox_commit != FIREFOX_COMMIT {
+    if state.ndk_version != NDK_VERSION || state.v8_version != V8_VERSION
+        || state.v8_source_release != V8_SOURCE_RELEASE || state.firefox_commit != FIREFOX_COMMIT {
         return Err("Build-state SDK provenance does not match the pinned build configuration".into());
     }
     if state.sdk_sha256.is_empty() {
@@ -371,9 +356,8 @@ mod tests {
             repository_commit: "commit".into(),
             abi: ABI.into(),
             ndk_version: NDK_VERSION.into(),
-            clang_version: "clang version test".into(),
-            v8_clang_version: "24".into(),
-            v8_commit: V8_COMMIT.into(),
+            v8_version: V8_VERSION.into(),
+            v8_source_release: V8_SOURCE_RELEASE.into(),
             firefox_commit: FIREFOX_COMMIT.into(),
             sdk_sha256: BTreeMap::new(),
         };
