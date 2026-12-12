@@ -14,9 +14,17 @@ public final class WasmtimeEngineAdapter implements WebAssemblyEngine {
     private volatile long engineHandle;
     private volatile boolean ready;
 
+    private static final boolean NATIVE_AVAILABLE;
     static {
-        System.loadLibrary("wasmtime");
-        System.loadLibrary("browser_wasmtime_jni");
+        boolean available;
+        try {
+            System.loadLibrary("wasmtime");
+            System.loadLibrary("browser_wasmtime_jni");
+            available = true;
+        } catch (UnsatisfiedLinkError error) {
+            available = false;
+        }
+        NATIVE_AVAILABLE = available;
     }
 
     private static native long nativeCreateEngine();
@@ -35,6 +43,7 @@ public final class WasmtimeEngineAdapter implements WebAssemblyEngine {
 
     @Override public synchronized void initialize() {
         if (ready) return;
+        if (!NATIVE_AVAILABLE) throw new IllegalStateException("Wasmtime native libraries are not packaged");
         long handle = nativeCreateEngine();
         if (handle == 0) throw new IllegalStateException("Wasmtime engine initialization failed");
         engineHandle = handle;
