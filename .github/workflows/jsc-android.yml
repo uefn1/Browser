@@ -1,0 +1,69 @@
+name: Package JavaScriptCore for Android ARM64
+
+on:
+  push:
+    paths:
+      - ".github/workflows/jsc-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: jsc-android-arm64
+  cancel-in-progress: false
+
+jobs:
+  package-jsc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      JSC_VERSION: "2026004.0.1"
+      JSC_GROUP: "io.github.react-native-community"
+      JSC_ARTIFACT: "jsc-android"
+    steps:
+      - name: Download pinned JavaScriptCore Android AAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://repo.maven.apache.org/maven2/$JSC_GROUP/$JSC_ARTIFACT/$JSC_VERSION"
+          curl --fail --location --retry 3 --retry-all-errors "$BASE/$JSC_ARTIFACT-$JSC_VERSION.aar" -o jsc-android.aar
+          curl --fail --location --retry 3 --retry-all-errors "$BASE/$JSC_ARTIFACT-$JSC_VERSION.pom" -o jsc-android.pom
+          unzip -Z1 jsc-android.aar | grep -E '^jni/arm64-v8a/.*\.so$'
+          mkdir -p dist/jsc-android-arm64
+          unzip -q jsc-android.aar -d "$RUNNER_TEMP/jsc-aar"
+          DEST="dist/jsc-android-arm64"
+          mkdir -p "$DEST/lib/arm64-v8a"
+          find "$RUNNER_TEMP/jsc-aar/jni/arm64-v8a" -maxdepth 1 -type f -name '*.so' -exec cp -L -t "$DEST/lib/arm64-v8a" -- {} +
+          if [[ -d "$RUNNER_TEMP/jsc-aar/assets" ]]; then
+            mkdir -p "$DEST/assets"
+            cp -a "$RUNNER_TEMP/jsc-aar/assets/." "$DEST/assets/"
+          fi
+          test -s "$DEST/lib/arm64-v8a/libjsc.so"
+          readelf -h "$DEST/lib/arm64-v8a/libjsc.so" | grep -E 'Machine:.*AArch64'
+          printf '%s\n' "$JSC_VERSION" > "$DEST/JSC_VERSION"
+          printf '%s\n' "$JSC_GROUP:$JSC_ARTIFACT" > "$DEST/JSC_COORDINATE"
+          printf '%s\n' "https://github.com/react-native-community/jsc-android-buildscripts" > "$DEST/JSC_SOURCE_REPOSITORY"
+          printf '%s\n' "arm64-v8a" > "$DEST/ABI"
+          printf '%s\n' "android/arm64" > "$DEST/TARGET"
+          printf '%s\n' "2" > "$DEST/SDK_SCHEMA"
+          cp jsc-android.pom "$DEST/"
+          (cd "$DEST" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+
+      - name: Package JavaScriptCore SDK archive
+        run: |
+          set -euo pipefail
+          tar -C dist -czf jsc-android-arm64.tar.gz jsc-android-arm64
+          test -s jsc-android-arm64.tar.gz
+          tar -tzf jsc-android-arm64.tar.gz | grep -F 'jsc-android-arm64/lib/arm64-v8a/libjsc.so'
+
+      - name: Publish JavaScriptCore SDK to shared engine release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: browser-engine-sdks
+        run: |
+          set -euo pipefail
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --title "Browser Engine SDKs" --notes "Shared Android ARM64 engine SDKs." || gh release view "$RELEASE_TAG" >/dev/null
+          fi
+          gh release upload "$RELEASE_TAG" jsc-android-arm64.tar.gz --clobber
