@@ -10,7 +10,7 @@ const V8_VERSION: &str = "15.7.112.23";
 const V8_SOURCE_RELEASE: &str = "v15.7.112.23-7";
 const V8_SOURCE_REPOSITORY: &str = "haroel/v8-build";
 const FIREFOX_COMMIT: &str = "79ef9b8f93e4522d4c0984b37e54ece74c0795d4";
-const NDK_VERSION: &str = "27.2.12479018";
+const NDK_VERSION: &str = "30.0.16248370";
 const ABI: &str = "arm64-v8a";
 const STATE_FILE: &str = "build-state.txt";
 
