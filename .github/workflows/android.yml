@@ -62,6 +62,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/engine-sdks"
           V8_TAG="engine-sdk-v8-89da89877128f3f42d4d44cd40779e0973588448"
           SM_TAG="engine-sdk-spidermonkey-79ef9b8f93e4522d4c0984b37e54ece74c0795d4"
           gh release download "$V8_TAG" --repo "$GITHUB_REPOSITORY" --pattern "v8-android-arm64.tar.gz" --dir "$RUNNER_TEMP/engine-sdks"
