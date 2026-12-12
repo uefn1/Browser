@@ -9,7 +9,7 @@ android {
 
     sourceSets {
         main {
-            jniLibs.srcDirs += ['src/main/cpp/third_party/spidermonkey/lib', 'src/main/cpp/third_party/jsc/lib', 'src/main/cpp/third_party/supplemental-engines/wasmtime/lib']
+            jniLibs.srcDirs += ['src/main/cpp/third_party/spidermonkey/lib', 'src/main/cpp/third_party/jsc/lib', 'src/main/cpp/third_party/supplemental-engines/wasmtime/jniLibs']
         }
     }
 
