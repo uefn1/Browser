@@ -26,19 +26,21 @@ jobs:
       LIBPNG_VERSION: "1.6.59"
       GIFLIB_VERSION: "5.2.2"
       LEXBOR_VERSION: "v3.0.0"
+      ICU_VERSION: "release-79-1"
+      DAV1D_VERSION: "1.5.5"
+      LIBAVIF_VERSION: "v1.4.2"
+      WASMTIME_VERSION: "48.0.11"
+      WASMTIME_SHA256: "9a4c448df89c6c33d3225d85e544c2f427b9fe49c92fcaf2434b262d1eb08b8c"
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-
-      - name: Install Android NDK
-        uses: android-actions/setup-android@v3
 
       - name: Install pinned NDK and build tools
         shell: bash
         run: |
           set -euo pipefail
           yes | sdkmanager --licenses >/dev/null
-          sdkmanager "ndk;${NDK_VERSION}" "cmake;3.31.6" "ndk;30.0.16248370"
+          sdkmanager "ndk;${NDK_VERSION}" "cmake;3.31.6"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
           echo "$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_PATH"
           test -f "$ANDROID_HOME/ndk/$NDK_VERSION/build/cmake/android.toolchain.cmake"
@@ -55,6 +57,9 @@ jobs:
           mkdir source/giflib
           tar -xzf source/giflib.tar.gz --strip-components=1 -C source/giflib
           git clone --depth 1 --branch "$LEXBOR_VERSION" https://github.com/lexbor/lexbor.git source/lexbor
+          git clone --depth 1 --branch "$ICU_VERSION" https://github.com/unicode-org/icu.git source/icu
+          git clone --depth 1 --branch "$LIBAVIF_VERSION" https://github.com/AOMediaCodec/libavif.git source/libavif
+          git clone --depth 1 --branch "$DAV1D_VERSION" https://code.videolan.org/videolan/dav1d.git source/libavif/ext/dav1d
 
       - name: Build zlib, JPEG, PNG, GIF and Lexbor for Android ARM64
         shell: bash
@@ -118,6 +123,64 @@ jobs:
           cp source/libpng/LICENSE "$ROOT/share/licenses/libpng-LICENSE"
           cp source/lexbor/LICENSE "$ROOT/share/licenses/lexbor-LICENSE"
 
+          # ICU4C: Android ARM64 cross-build; tools/tests run on the host and are not packaged.
+          cmake -S source/icu/icu4c/source -B build/icu -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DANDROID_ABI="$ABI" \
+            -DANDROID_PLATFORM="android-$ANDROID_API" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DICU_BUILD_TOOLS=OFF \
+            -DICU_BUILD_TESTS=OFF -DICU_BUILD_EXAMPLES=OFF \
+            -DCMAKE_INSTALL_PREFIX="$ROOT/icu"
+          cmake --build build/icu --parallel
+          cmake --install build/icu
+          cp source/icu/icu4c/LICENSE "$ROOT/share/licenses/icu-LICENSE"
+
+          # dav1d static ARM64 decoder, consumed by libavif's local-codec build.
+          cat > "$RUNNER_TEMP/android-arm64.meson" <<EOF
+          [binaries]
+          c = '$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android$ANDROID_API-clang'
+          ar = '$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar'
+          strip = '$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip'
+          [host_machine]
+          system = 'android'
+          cpu_family = 'aarch64'
+          cpu = 'armv8'
+          endian = 'little'
+          [properties]
+          needs_exe_wrapper = true
+          EOF
+          meson setup source/libavif/ext/dav1d/build source/libavif/ext/dav1d \
+            --cross-file "$RUNNER_TEMP/android-arm64.meson" --default-library=static \
+            --buildtype=release -Denable_tools=false -Denable_tests=false \
+            -Denable_examples=false -Denable_docs=false
+          ninja -C source/libavif/ext/dav1d/build
+          cp -a source/libavif/ext/dav1d/include/dav1d "$ROOT/include/"
+          mkdir -p "$ROOT/lib/arm64-v8a"
+          cp source/libavif/ext/dav1d/build/src/libdav1d.a "$ROOT/lib/arm64-v8a/"
+          cmake -S source/libavif -B build/libavif -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DANDROID_ABI="$ABI" \
+            -DANDROID_PLATFORM="android-$ANDROID_API" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DBUILD_SHARED_LIBS=OFF \
+            -DAVIF_CODEC_DAV1D=ON -DAVIF_LOCAL_DAV1D=ON \
+            -DAVIF_CODEC_AOM=OFF -DAVIF_BUILD_APPS=OFF -DAVIF_BUILD_TESTS=OFF \
+            -DCMAKE_INSTALL_PREFIX="$ROOT/avif"
+          cmake --build build/libavif --parallel
+          cmake --install build/libavif
+          cp source/libavif/LICENSE "$ROOT/share/licenses/libavif-LICENSE"
+          cp source/libavif/ext/dav1d/COPYING "$ROOT/share/licenses/dav1d-COPYING"
+
+          # Official Wasmtime Android ARM64 C API prebuilt; verify upstream SHA-256.
+          mkdir -p "$ROOT/wasmtime"
+          curl -fL --retry 3 --retry-all-errors \
+            "https://github.com/bytecodealliance/wasmtime/releases/download/v$WASMTIME_VERSION/wasmtime-v$WASMTIME_VERSION-aarch64-android-c-api.tar.xz" \
+            -o "$RUNNER_TEMP/wasmtime.tar.xz"
+          echo "$WASMTIME_SHA256  $RUNNER_TEMP/wasmtime.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/wasmtime.tar.xz" -C "$ROOT/wasmtime" --strip-components=1
+          test -s "$ROOT/wasmtime/include/wasmtime.h"
+          WASMTIME_SO="$(find "$ROOT/wasmtime" -type f -name 'libwasmtime.so' -print -quit)"
+          test -n "$WASMTIME_SO"
+          readelf -h "$WASMTIME_SO" | grep -Eq 'Machine:.*AArch64'
+          cp source/icu/icu4c/LICENSE "$ROOT/share/licenses/icu-LICENSE"
+
           find "$ROOT/lib" -type f -name '*.a' -print -quit | grep -q .
           find "$ROOT/include" -type f -print -quit | grep -q .
           for lib in "$ROOT"/lib/arm64-v8a/*.a; do
@@ -133,6 +196,10 @@ jobs:
           LIBPNG_VERSION=$LIBPNG_VERSION
           GIFLIB_VERSION=$GIFLIB_VERSION
           LEXBOR_VERSION=$LEXBOR_VERSION
+          ICU_VERSION=$ICU_VERSION
+          DAV1D_VERSION=$DAV1D_VERSION
+          LIBAVIF_VERSION=$LIBAVIF_VERSION
+          WASMTIME_VERSION=$WASMTIME_VERSION
           ARTIFACT_KIND=ANDROID_NDK_CROSS_COMPILED_STATIC_LIBRARIES
           NOTE=Static libraries built from pinned upstream source; not yet wired into browser runtime.
           EOF
@@ -148,6 +215,10 @@ jobs:
           PNG_ARCHIVE="$(find "$ROOT/lib/arm64-v8a" -maxdepth 1 -type f -name "libpng*.a" -print -quit)"
           test -n "$PNG_ARCHIVE" && test -s "$PNG_ARCHIVE"
           test -s "$ROOT/lib/arm64-v8a/libgif.a"
+          test -s "$ROOT/lib/arm64-v8a/libdav1d.a"
+          test -s "$ROOT/wasmtime/include/wasmtime.h"
+          test -d "$ROOT/icu/include"
+          test -d "$ROOT/avif/include"
           LLVM_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           while IFS= read -r -d "" archive; do
             members="$RUNNER_TEMP/archive-members"
@@ -200,3 +271,4 @@ jobs:
           publish libpng "libpng" "lib/arm64-v8a/$PNG_ARCHIVE"
           publish giflib "giflib" "lib/arm64-v8a/libgif.a"
           publish lexbor "Lexbor HTML and CSS parser" "lib/arm64-v8a"
+          publish wasmtime "Wasmtime WebAssembly runtime" "wasmtime"
