@@ -70,8 +70,68 @@ jobs:
           test "$(cat "$SM_ROOT/FIREFOX_COMMIT")" = "79ef9b8f93e4522d4c0984b37e54ece74c0795d4"
           SM_LIBRARY="$(find "$SM_ROOT/lib/arm64-v8a" -maxdepth 1 -type f -name 'libmozjs*.so' -print -quit)"
           test -n "$SM_LIBRARY"
-          readelf -h "$V8_ROOT/lib/arm64-v8a/libv8_monolith.a" | grep -m 1 -F "AArch64"
-          readelf -h "$SM_LIBRARY" | grep -F "Machine:" | grep -F "AArch64"
+          V8_ARCHIVE="$V8_ROOT/lib/arm64-v8a/libv8_monolith.a"
+          V8_MEMBER="$(ar t "$V8_ARCHIVE" | grep -E '\\.o
+          echo "V8 and SpiderMonkey SDKs are ARM64."
+
+      - name: Normalize SpiderMonkey generated headers
+        shell: bash
+        run: |
+          set -euo pipefail
+          SM_ROOT="app/src/main/cpp/third_party/spidermonkey"
+          mkdir -p "$SM_ROOT/include"
+          for generated_header in js-config.h js-confdefs.h jsautocfg.h; do
+            GENERATED="$(find -L "$SM_ROOT" -type f -name "$generated_header" -print -quit)"
+            if [[ -n "$GENERATED" && "$GENERATED" != "$SM_ROOT/include/$generated_header" ]]; then
+              cp -L "$GENERATED" "$SM_ROOT/include/$generated_header"
+            fi
+          done
+          test -s "$SM_ROOT/include/js-config.h"
+
+      - name: Set up Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+          cache: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.9'
+          cache-read-only: false
+
+      - name: Validate engine SDKs and record build provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          GITHUB_SHA="$(git rev-parse HEAD)" cargo run --release --manifest-path tools/build-orchestrator/Cargo.toml -- validate-sdks
+
+      - name: Build unsigned Release APK
+        run: cargo run --release --manifest-path tools/build-orchestrator/Cargo.toml -- build-apks
+
+      - name: Verify complete unsigned Release APK
+        run: cargo run --release --manifest-path tools/build-orchestrator/Cargo.toml -- verify-apks
+
+      - name: Upload unsigned APK and build-state manifest
+        uses: actions/upload-artifact@v6
+        with:
+          name: browser-release-unsigned-${{ github.sha }}
+          path: |
+            app/build/outputs/apk/release/app-release-unsigned.apk
+            build-state.txt
+          if-no-files-found: error
+          retention-days: 14
+ | head -n 1)"
+          test -n "$V8_MEMBER"
+          ar p "$V8_ARCHIVE" "$V8_MEMBER" > "$RUNNER_TEMP/v8-architecture-check.o"
+          readelf -h "$RUNNER_TEMP/v8-architecture-check.o" | grep -E 'Machine:.*AArch64'
+          readelf -h "$SM_LIBRARY" | grep -E 'Machine:.*AArch64'
           echo "V8 and SpiderMonkey SDKs are ARM64."
 
       - name: Normalize SpiderMonkey generated headers
