@@ -51,7 +51,7 @@ jobs:
           test -s "$WORK/library/args.gn"
           test -s "$WORK/library/args.full.txt"
           test -s "$WORK/headers/include/v8.h"
-          llvm-ar t "$WORK/library/libv8_monolith.a" | grep -q .
+          ar t "$WORK/library/libv8_monolith.a" | grep -q .
           echo "PREBUILT_V8_VERIFIED: V8 $V8_VERSION / $V8_SOURCE_RELEASE / Android arm64"
 
       - name: Assemble V8 Android ARM64 SDK
