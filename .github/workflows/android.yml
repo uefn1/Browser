@@ -25,13 +25,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 0
-
-      - name: Record exact browser source revision
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "BROWSER_SOURCE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          fetch-depth: 1
 
       - name: Download persistent prebuilt engine SDK releases
         env:
@@ -104,7 +98,6 @@ jobs:
 
       - name: Validate engine SDKs and record build provenance
         shell: bash
-        env:
         run: |
           set -euo pipefail
           GITHUB_SHA="$(git rev-parse HEAD)" cargo run --release --manifest-path tools/build-orchestrator/Cargo.toml -- validate-sdks
