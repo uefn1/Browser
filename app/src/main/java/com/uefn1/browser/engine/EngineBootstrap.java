@@ -19,6 +19,7 @@ public final class EngineBootstrap {
         registry.register(new V8EngineAdapter());
         registry.register(new JavaScriptCoreEngineAdapter());
         registry.register(new SpiderMonkeyEngineAdapter());
+        registry.register(new WasmtimeEngineAdapter());
         registry.register(new JsoupHtmlParserEngine());
         registry.register(new BasicCssParserEngine());
         registry.register(new BasicStyleResolverEngine());
