@@ -185,6 +185,8 @@ jobs:
           WASMTIME_SO="$(find "$ROOT/wasmtime" -type f -name 'libwasmtime.so' -print -quit)"
           test -n "$WASMTIME_SO"
           readelf -h "$WASMTIME_SO" | grep -Eq 'Machine:.*AArch64'
+          mkdir -p "$ROOT/wasmtime/jniLibs/arm64-v8a"
+          cp "$WASMTIME_SO" "$ROOT/wasmtime/jniLibs/arm64-v8a/libwasmtime.so"
           cp source/icu/icu4c/LICENSE "$ROOT/share/licenses/icu-LICENSE"
 
           find "$ROOT/lib" -type f -name '*.a' -print -quit | grep -q .
