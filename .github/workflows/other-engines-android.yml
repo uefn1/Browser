@@ -134,7 +134,8 @@ jobs:
           set -euo pipefail
           tar -C dist -czf non-js-engines-android-arm64.tar.gz non-js-engines-android-arm64
           test -s non-js-engines-android-arm64.tar.gz
-          tar -tzf non-js-engines-android-arm64.tar.gz | grep -q 'ENGINE_SDK_MANIFEST.txt'
+          tar -tzf non-js-engines-android-arm64.tar.gz > "$RUNNER_TEMP/non-js-sdk-files.txt"
+          grep -q 'ENGINE_SDK_MANIFEST.txt' "$RUNNER_TEMP/non-js-sdk-files.txt"
 
       - name: Publish ARM64 SDK bundle to shared engine release
         env:
