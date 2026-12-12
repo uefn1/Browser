@@ -30,28 +30,25 @@ jobs:
     outputs:
       ready: ${{ steps.check.outputs.ready }}
     steps:
-      - name: Check persistent SDK releases
+      - name: Check shared engine release assets
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          find_successful_run() {
-            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$1/runs?branch=main&status=success&per_page=20" --jq '.workflow_runs[0].id // empty'
-          }
-          V8_RUN="$(find_successful_run v8-android.yml)"
-          SM_RUN="$(find_successful_run spidermonkey-android.yml)"
-          if [[ -n "$V8_RUN" && -n "$SM_RUN" ]]; then
-            V8_ARTIFACTS="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$V8_RUN/artifacts" --jq '[.artifacts[].name] | join(",")')"
-            SM_ARTIFACTS="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SM_RUN/artifacts" --jq '[.artifacts[].name] | join(",")')"
-            if [[ "$V8_ARTIFACTS" == *"v8-android-arm64-v2-89da89877128f3f42d4d44cd40779e0973588448"* && "$SM_ARTIFACTS" == *"spidermonkey-android-arm64-v2-79ef9b8f93e4522d4c0984b37e54ece74c0795d4"* ]]; then
-              echo "ready=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
+          TAG="browser-engine-sdks"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-          echo "ready=false" >> "$GITHUB_OUTPUT"
-          echo "Both successful engine SDK artifacts are not available yet."
+          ASSETS="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+          if grep -Fxq "v8-android-arm64.tar.gz" <<<"$ASSETS" && grep -Fxq "spidermonkey-android-arm64.tar.gz" <<<"$ASSETS"; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Waiting for all engine archives in shared release."
+          fi
 
   build:
     needs: check-sdks
@@ -65,23 +62,21 @@ jobs:
           ref: ${{ github.event_name == 'workflow_run' && 'main' || github.sha }}
           fetch-depth: 1
 
-      - name: Download persistent prebuilt engine SDK releases
+      - name: Download engine SDKs from shared release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          find_successful_run() {
-            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$1/runs?branch=main&status=success&per_page=20" --jq '.workflow_runs[0].id'
-          }
-          V8_RUN="$(find_successful_run v8-android.yml)"
-          SM_RUN="$(find_successful_run spidermonkey-android.yml)"
-          mkdir -p "$RUNNER_TEMP/engine-sdks/v8" "$RUNNER_TEMP/engine-sdks/spidermonkey"
-          gh run download "$V8_RUN" --repo "$GITHUB_REPOSITORY" --name "v8-android-arm64-v2-89da89877128f3f42d4d44cd40779e0973588448" --dir "$RUNNER_TEMP/engine-sdks/v8"
-          gh run download "$SM_RUN" --repo "$GITHUB_REPOSITORY" --name "spidermonkey-android-arm64-v2-79ef9b8f93e4522d4c0984b37e54ece74c0795d4" --dir "$RUNNER_TEMP/engine-sdks/spidermonkey"
+          DIR="$RUNNER_TEMP/engine-sdks"
+          mkdir -p "$DIR"
+          gh release download browser-engine-sdks --repo "$GITHUB_REPOSITORY" --pattern "v8-android-arm64.tar.gz" --dir "$DIR"
+          gh release download browser-engine-sdks --repo "$GITHUB_REPOSITORY" --pattern "spidermonkey-android-arm64.tar.gz" --dir "$DIR"
+          tar -xzf "$DIR/v8-android-arm64.tar.gz" -C "$DIR"
+          tar -xzf "$DIR/spidermonkey-android-arm64.tar.gz" -C "$DIR"
           mkdir -p app/src/main/cpp/third_party/v8 app/src/main/cpp/third_party/spidermonkey
-          cp -a "$RUNNER_TEMP/engine-sdks/v8/." app/src/main/cpp/third_party/v8/
-          cp -a "$RUNNER_TEMP/engine-sdks/spidermonkey/." app/src/main/cpp/third_party/spidermonkey/
+          cp -a "$DIR/v8-android-arm64/." app/src/main/cpp/third_party/v8/
+          cp -a "$DIR/spidermonkey-android-arm64/." app/src/main/cpp/third_party/spidermonkey/
 
       - name: Validate native SDK layout and ARM64 architecture
         shell: bash
