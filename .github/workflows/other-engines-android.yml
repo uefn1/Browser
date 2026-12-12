@@ -77,6 +77,8 @@ jobs:
           mkdir -p "$ROOT"/{skia,yoga,wasm3,webp,ffmpeg,cronet,css-parser-node}
           unzip -q downloads/skia-arm64.zip -d "$ROOT/skia"
           tar -xzf downloads/yoga-arm64.tgz -C "$ROOT/yoga"
+          find "$ROOT/yoga" -type f -name "*.so" ! -path "*/arm64-v8a/*" -delete
+          find "$ROOT/yoga" -type d -empty -delete
           unzip -q downloads/wasm3-android.apk 'lib/arm64-v8a/*' -d "$RUNNER_TEMP/wasm3-apk"
           cp -a "$RUNNER_TEMP/wasm3-apk/lib/arm64-v8a/." "$ROOT/wasm3/"
           unzip -q downloads/webp-player.aar -d "$RUNNER_TEMP/webp-aar"
