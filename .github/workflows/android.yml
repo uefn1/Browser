@@ -7,11 +7,13 @@ on:
     paths-ignore:
       - ".github/workflows/v8-android.yml"
       - ".github/workflows/spidermonkey-android.yml"
+      - ".github/workflows/jsc-android.yml"
   workflow_dispatch:
   workflow_run:
     workflows:
       - "Package prebuilt V8 for Android ARM64"
       - "Build SpiderMonkey for Android ARM64"
+      - "Package JavaScriptCore for Android ARM64"
     types: [completed]
     branches: [main]
 
@@ -45,11 +47,14 @@ jobs:
           mkdir -p "$DIR"
           gh release download browser-engine-sdks --repo "$GITHUB_REPOSITORY" --pattern "v8-android-arm64.tar.gz" --dir "$DIR"
           gh release download browser-engine-sdks --repo "$GITHUB_REPOSITORY" --pattern "spidermonkey-android-arm64.tar.gz" --dir "$DIR"
+          gh release download browser-engine-sdks --repo "$GITHUB_REPOSITORY" --pattern "jsc-android-arm64.tar.gz" --dir "$DIR"
           tar -xzf "$DIR/v8-android-arm64.tar.gz" -C "$DIR"
           tar -xzf "$DIR/spidermonkey-android-arm64.tar.gz" -C "$DIR"
-          mkdir -p app/src/main/cpp/third_party/v8 app/src/main/cpp/third_party/spidermonkey
+          tar -xzf "$DIR/jsc-android-arm64.tar.gz" -C "$DIR"
+          mkdir -p app/src/main/cpp/third_party/v8 app/src/main/cpp/third_party/spidermonkey app/src/main/cpp/third_party/jsc
           cp -a "$DIR/v8-android-arm64/." app/src/main/cpp/third_party/v8/
           cp -a "$DIR/spidermonkey-android-arm64/." app/src/main/cpp/third_party/spidermonkey/
+          cp -a "$DIR/jsc-android-arm64/." app/src/main/cpp/third_party/jsc/
 
       - name: Validate native SDK layout and ARM64 architecture
         shell: bash
@@ -57,6 +62,7 @@ jobs:
           set -euo pipefail
           V8_ROOT="app/src/main/cpp/third_party/v8"
           SM_ROOT="app/src/main/cpp/third_party/spidermonkey"
+          JSC_ROOT="app/src/main/cpp/third_party/jsc"
           test "$(cat "$V8_ROOT/SDK_SCHEMA")" = "2"
           test "$(cat "$SM_ROOT/SDK_SCHEMA")" = "2"
           test -s "$V8_ROOT/include/v8.h"
@@ -69,11 +75,16 @@ jobs:
           test -s "$SM_ROOT/include/js-config.h"
           test "$(cat "$SM_ROOT/ABI")" = "arm64-v8a"
           test "$(cat "$SM_ROOT/FIREFOX_COMMIT")" = "79ef9b8f93e4522d4c0984b37e54ece74c0795d4"
+          test "$(cat "$JSC_ROOT/SDK_SCHEMA")" = "2"
+          test "$(cat "$JSC_ROOT/ABI")" = "arm64-v8a"
+          test "$(cat "$JSC_ROOT/JSC_VERSION")" = "2026004.0.1"
+          test -s "$JSC_ROOT/lib/arm64-v8a/libjsc.so"
+          readelf -h "$JSC_ROOT/lib/arm64-v8a/libjsc.so" | grep -E "Machine:.*AArch64"
           SM_LIBRARY="$(find "$SM_ROOT/lib/arm64-v8a" -maxdepth 1 -type f -name 'libmozjs*.so' -print -quit)"
           test -n "$SM_LIBRARY"
           ar t "$V8_ROOT/lib/arm64-v8a/libv8_monolith.a" | grep -q .
           readelf -h "$SM_LIBRARY" | grep -E 'Machine:.*AArch64'
-          echo "V8 archive and SpiderMonkey shared library are present for ARM64."
+          echo "V8, SpiderMonkey and JavaScriptCore libraries are present for ARM64."
 
       - name: Normalize SpiderMonkey generated headers
         shell: bash
