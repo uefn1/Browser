@@ -171,3 +171,42 @@ jobs:
           set -euo pipefail
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           gh release upload "$RELEASE_TAG" non-js-engines-android-arm64.tar.gz --clobber --repo "$GITHUB_REPOSITORY"
+
+      - name: Publish each engine as an independent GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$GITHUB_WORKSPACE/dist/non-js-engines-android-arm64"
+          OUT="$RUNNER_TEMP/individual-engine-releases"
+          mkdir -p "$OUT"
+          publish_engine() {
+            local id="$1"
+            local title="$2"
+            local source_dir="$3"
+            local tag="engine-${id}-android-arm64"
+            local archive="$OUT/${id}-android-arm64.tar.gz"
+            local checksum="${archive}.sha256"
+            test -d "$ROOT/$source_dir"
+            tar -C "$ROOT" -czf "$archive" "$source_dir" SDK_SCHEMA ENGINE_SDK_MANIFEST.txt
+            sha256sum "$archive" > "$checksum"
+            if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release create "$tag" "$archive#${id} Android ARM64 SDK" "$checksum#SHA256 checksum" \
+                --repo "$GITHUB_REPOSITORY" \
+                --title "$title Android ARM64 SDK" \
+                --notes "Independently packaged Android ARM64 SDK. ABI: arm64-v8a. Verify the accompanying SHA256 file before use. Download does not imply runtime integration."
+            else
+              gh release upload "$tag" "$archive" "$checksum" --clobber --repo "$GITHUB_REPOSITORY"
+            fi
+          }
+          publish_engine skia "Skia" skia
+          publish_engine yoga "Facebook Yoga" yoga
+          publish_engine cronet "Chromium Cronet" cronet
+          publish_engine webp "WebP decoder" webp
+          publish_engine ffmpeg "FFmpegKit" ffmpeg
+          publish_engine wasm3 "wasm3 WebAssembly runtime" wasm3
+          publish_engine lightningcss "Lightning CSS parser" css-parser-node
+          publish_engine servo "Servo HTML CSS engine" servo
+          publish_engine freetype "FreeType font engine" freetype
+          publish_engine harfbuzz "HarfBuzz text shaping engine" harfbuzz
