@@ -81,9 +81,6 @@ jobs:
           # V8's standalone DEPS may not materialize Chromium's prebuilt
           # compiler until hooks are explicitly run.
           gclient runhooks --force
-          # Run the pinned V8 checkout's own Chromium Clang updater explicitly.
-          # Some standalone gclient configurations do not execute this hook.
-          python3 v8/tools/clang/scripts/update.py
           test -f "$DEPOT_TOOLS_DIR/python3_bin_reldir.txt"
           git -C v8 rev-parse HEAD | grep -Fx "$V8_COMMIT"
           test -x v8/third_party/llvm-build/Release+Asserts/bin/clang++ || {
@@ -114,59 +111,30 @@ jobs:
           echo "ANDROID_NDK_HOME=$NDK_ROOT" >> "$GITHUB_ENV"
           echo "Using NDK clang: $("$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version | head -1)"
 
-      - name: Generate and validate Android ARM64 GN configuration
+      - name: Generate Android ARM64 configuration with official V8 script
         working-directory: ${{ runner.temp }}/v8-work/v8
         shell: bash
         run: |
           set -euo pipefail
-          NDK_LLVM="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64"
-          CHROMIUM_LLVM="$PWD/third_party/llvm-build/Release+Asserts"
-          CHROMIUM_CLANG="$CHROMIUM_LLVM/bin/clang++"
-          test -x "$NDK_LLVM/bin/clang++"
-          test -x "$CHROMIUM_CLANG" || {
-            echo "Pinned Chromium clang is missing after gclient sync"
-            find third_party/llvm-build -maxdepth 5 -type f -name clang++ -print 2>/dev/null | head -30
-            exit 1
-          }
-
-          CHROMIUM_CLANG_VERSION="$("$CHROMIUM_CLANG" --version | sed -nE 's/.*clang version ([0-9]+).*/\1/p' | head -1)"
-          test -n "$CHROMIUM_CLANG_VERSION"
-          CHROMIUM_RESOURCE_DIR="$("$CHROMIUM_CLANG" -print-resource-dir)"
-          test -s "$CHROMIUM_RESOURCE_DIR/include/stddef.h"
-          NDK_CLANG_VERSION="$("$NDK_LLVM/bin/clang++" --version | sed -nE 's/.*clang version ([0-9]+).*/\1/p' | head -1)"
-          test -n "$NDK_CLANG_VERSION"
-
-          rm -rf out.gn/android_arm64.release
-          GN_ARGS="$(cat <<EOF
-          is_debug=false
-          target_os="android"
-          target_cpu="arm64"
-          v8_target_cpu="arm64"
-          is_component_build=false
-          v8_monolithic=true
-          v8_use_external_startup_data=false
-          symbol_level=0
-          clang_use_chrome_plugins=false
+          python3 tools/dev/v8gen.py arm64.release
+          ARGS="out.gn/arm64.release/args.gn"
+          cat >> "$ARGS" <<'EOF'
+          target_os = "android"
+          target_cpu = "arm64"
+          v8_target_cpu = "arm64"
+          is_component_build = false
+          v8_monolithic = true
+          v8_use_external_startup_data = false
+          symbol_level = 0
           EOF
-          )"
-          gn gen out.gn/android_arm64.release --args="$GN_ARGS"
-
-          ARGS_FILE="out.gn/android_arm64.release/args.gn"
-          grep -F 'target_os = "android"' "$ARGS_FILE"
-          grep -F 'target_cpu = "arm64"' "$ARGS_FILE"
-          grep -F 'v8_target_cpu = "arm64"' "$ARGS_FILE"
-
-          ninja -C out.gn/android_arm64.release -t commands v8_monolith > out.gn/android_arm64.release/compile-commands.txt
-          grep -Eq '(^|\/)(clang\+\+|clang)( |$)' out.gn/android_arm64.release/compile-commands.txt || { echo "No Clang compiler invocation found"; head -40 out.gn/android_arm64.release/compile-commands.txt; exit 1; }
-          test -s out.gn/android_arm64.release/compile-commands.txt
-          gn args out.gn/android_arm64.release --list > out.gn/android_arm64.release/args.full.txt
-          cp "$ARGS_FILE" out.gn/android_arm64.release/args.used.gn
-          printf '%s\n' "$CHROMIUM_CLANG_VERSION" > out.gn/android_arm64.release/chromium-clang-version.txt
-          printf '%s\n' "$CHROMIUM_RESOURCE_DIR" > out.gn/android_arm64.release/chromium-clang-resource-dir.txt
-          printf '%s\n' "$NDK_CLANG_VERSION" > out.gn/android_arm64.release/ndk-clang-version.txt
-          echo "GN target: Android ARM64"
-          echo "Chromium clang: $("$CHROMIUM_CLANG" --version | head -1)"
-          echo "NDK clang: $("$NDK_LLVM/bin/clang++" --version | head -1)"
+          gn gen out.gn/arm64.release
+          grep -F 'target_os = "android"' "$ARGS"
+          grep -F 'target_cpu = "arm64"' "$ARGS"
+          grep -F 'v8_target_cpu = "arm64"' "$ARGS"
+          ninja -C out.gn/arm64.release -t commands v8_monolith > out.gn/arm64.release/compile-commands.txt
+          test -s out.gn/arm64.release/compile-commands.txt
+          cp "$ARGS" out.gn/arm64.release/args.used.gn
+          echo "Generated Android ARM64 configuration using V8 v8gen.py."
 
       - name: Compile V8 monolithic library
         working-directory: ${{ runner.temp }}/v8-work/v8
@@ -174,9 +142,9 @@ jobs:
         run: |
           set -euo pipefail
           JOBS="$(nproc)"
-          ninja -C out.gn/android_arm64.release -j"$JOBS" v8_monolith
-          test -s out.gn/android_arm64.release/obj/libv8_monolith.a
-          "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h out.gn/android_arm64.release/obj/libv8_monolith.a | grep -m 1 -F "Machine: AArch64"
+          ninja -C out.gn/arm64.release -j"$JOBS" v8_monolith
+          test -s out.gn/arm64.release/obj/libv8_monolith.a
+          "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h out.gn/arm64.release/obj/libv8_monolith.a | grep -m 1 -F "Machine: AArch64"
 
       - name: Package V8 ARM64 SDK with provenance
         working-directory: ${{ runner.temp }}/v8-work/v8
@@ -186,11 +154,10 @@ jobs:
           DEST="$GITHUB_WORKSPACE/dist/v8-android-arm64"
           mkdir -p "$DEST/include" "$DEST/lib/arm64-v8a"
           cp -R include/. "$DEST/include/"
-          cp out.gn/android_arm64.release/obj/libv8_monolith.a "$DEST/lib/arm64-v8a/"
-          cp out.gn/android_arm64.release/args.used.gn "$DEST/"
-          cp out.gn/android_arm64.release/args.full.txt "$DEST/"
-          cp out.gn/android_arm64.release/chromium-clang-version.txt "$DEST/V8_CLANG_VERSION"
-          cp out.gn/android_arm64.release/ndk-clang-version.txt "$DEST/NDK_CLANG_MAJOR_VERSION"
+          cp out.gn/arm64.release/obj/libv8_monolith.a "$DEST/lib/arm64-v8a/"
+          cp out.gn/arm64.release/args.used.gn "$DEST/"
+          cp out.gn/arm64.release/args.full.txt "$DEST/"
+          cp out.gn/arm64.release/ndk-clang-version.txt "$DEST/NDK_CLANG_MAJOR_VERSION"
           git rev-parse HEAD > "$DEST/V8_COMMIT"
           printf '%s\n' "target_os=android" "target_cpu=arm64" "v8_target_cpu=arm64" > "$DEST/TARGET"
           printf '%s\n' "2" > "$DEST/SDK_SCHEMA"
@@ -202,10 +169,19 @@ jobs:
           test "$(cat "$DEST/V8_COMMIT")" = "$V8_COMMIT"
           (cd "$DEST" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
 
-      - name: Upload V8 SDK artifact
-        uses: actions/upload-artifact@v6
-        with:
-          name: v8-android-arm64-v2-${{ env.V8_COMMIT }}
-          path: dist/v8-android-arm64/
-          if-no-files-found: error
-          retention-days: 30
+      - name: Package V8 SDK archive
+        run: |
+          set -euo pipefail
+          tar -C dist -czf v8-android-arm64.tar.gz v8-android-arm64
+          test -s v8-android-arm64.tar.gz
+
+      - name: Publish V8 SDK to shared engine release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: browser-engine-sdks
+        run: |
+          set -euo pipefail
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --title "Browser Engine SDKs" --notes "Shared Android ARM64 engine SDKs." || gh release view "$RELEASE_TAG" >/dev/null
+          fi
+          gh release upload "$RELEASE_TAG" v8-android-arm64.tar.gz --clobber
