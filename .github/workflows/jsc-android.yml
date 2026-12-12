@@ -19,14 +19,15 @@ jobs:
     timeout-minutes: 20
     env:
       JSC_VERSION: "2026004.0.1"
-      JSC_GROUP: "io.github.react-native-community"
+      JSC_GROUP_PATH: "io/github/react-native-community"
+      JSC_COORDINATE: "io.github.react-native-community:jsc-android"
       JSC_ARTIFACT: "jsc-android"
     steps:
       - name: Download pinned JavaScriptCore Android AAR
         shell: bash
         run: |
           set -euo pipefail
-          BASE="https://repo.maven.apache.org/maven2/$JSC_GROUP/$JSC_ARTIFACT/$JSC_VERSION"
+          BASE="https://repo.maven.apache.org/maven2/$JSC_GROUP_PATH/$JSC_ARTIFACT/$JSC_VERSION"
           curl --fail --location --retry 3 --retry-all-errors "$BASE/$JSC_ARTIFACT-$JSC_VERSION.aar" -o jsc-android.aar
           curl --fail --location --retry 3 --retry-all-errors "$BASE/$JSC_ARTIFACT-$JSC_VERSION.pom" -o jsc-android.pom
           unzip -Z1 jsc-android.aar | grep -E '^jni/arm64-v8a/.*\.so$'
@@ -42,7 +43,7 @@ jobs:
           test -s "$DEST/lib/arm64-v8a/libjsc.so"
           readelf -h "$DEST/lib/arm64-v8a/libjsc.so" | grep -E 'Machine:.*AArch64'
           printf '%s\n' "$JSC_VERSION" > "$DEST/JSC_VERSION"
-          printf '%s\n' "$JSC_GROUP:$JSC_ARTIFACT" > "$DEST/JSC_COORDINATE"
+          printf '%s\n' "$JSC_COORDINATE" > "$DEST/JSC_COORDINATE"
           printf '%s\n' "https://github.com/react-native-community/jsc-android-buildscripts" > "$DEST/JSC_SOURCE_REPOSITORY"
           printf '%s\n' "arm64-v8a" > "$DEST/ABI"
           printf '%s\n' "android/arm64" > "$DEST/TARGET"
