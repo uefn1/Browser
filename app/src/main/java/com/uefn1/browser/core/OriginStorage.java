@@ -28,7 +28,7 @@ public final class OriginStorage {
         return origin.serialized() + "\u0000" + name;
     }
 
-    public synchronized String getItem(SecurityOrigin origin, String name) {
+    private static String prefix(SecurityOrigin origin) {\n        String encoded = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(\n                origin.serialized().getBytes(StandardCharsets.UTF_8));\n        return encoded + ":";\n    }\n\n    public synchronized String getItem(SecurityOrigin origin, String name) {
         return preferences.getString(key(origin, name), null);
     }
 
