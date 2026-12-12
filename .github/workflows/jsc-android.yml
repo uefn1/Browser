@@ -23,6 +23,11 @@ jobs:
       JSC_COORDINATE: "io.github.react-native-community:jsc-android"
       JSC_ARTIFACT: "jsc-android"
     steps:
+      - name: Checkout browser repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
       - name: Download pinned JavaScriptCore Android AAR
         shell: bash
         run: |
