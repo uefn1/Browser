@@ -1,0 +1,193 @@
+name: Build supplemental Android ARM64 libraries
+
+on:
+  push:
+    paths:
+      - ".github/workflows/supplemental-engines-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: supplemental-engines-android-arm64
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      ABI: arm64-v8a
+      ANDROID_API: "26"
+      NDK_VERSION: "30.0.16248370"
+      ZLIB_VERSION: "1.3.1"
+      JPEG_TURBO_VERSION: "3.1.1"
+      LIBPNG_VERSION: "1.6.50"
+      GIFLIB_VERSION: "5.2.2"
+      LEXBOR_VERSION: "v2.5.0"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install Android NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install pinned NDK and build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "ndk;${NDK_VERSION}" "cmake;3.31.6" "ndk;30.0.16248370"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_PATH"
+          test -f "$ANDROID_HOME/ndk/$NDK_VERSION/build/cmake/android.toolchain.cmake"
+
+      - name: Fetch pinned upstream source releases
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p source
+          git clone --depth 1 --branch "v$ZLIB_VERSION" https://github.com/madler/zlib.git source/zlib
+          git clone --depth 1 --branch "$JPEG_TURBO_VERSION" https://github.com/libjpeg-turbo/libjpeg-turbo.git source/jpeg-turbo
+          git clone --depth 1 --branch "v$LIBPNG_VERSION" https://github.com/pnggroup/libpng.git source/libpng
+          curl -fL --retry 3 --retry-all-errors "https://downloads.sourceforge.net/project/giflib/giflib-$GIFLIB_VERSION.tar.gz" -o source/giflib.tar.gz
+          mkdir source/giflib
+          tar -xzf source/giflib.tar.gz --strip-components=1 -C source/giflib
+          git clone --depth 1 --branch "$LEXBOR_VERSION" https://github.com/lexbor/lexbor.git source/lexbor
+
+      - name: Build zlib, JPEG, PNG, GIF and Lexbor for Android ARM64
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$GITHUB_WORKSPACE/dist/supplemental-engines-android-arm64"
+          PREFIX="$ROOT"
+          TOOLCHAIN="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
+          mkdir -p "$ROOT"/{include,lib/arm64-v8a,share/licenses}
+
+          cmake -S source/zlib -B build/zlib -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DANDROID_ABI="$ABI" \
+            -DANDROID_PLATFORM="android-$ANDROID_API" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DBUILD_SHARED_LIBS=OFF \
+            -DCMAKE_INSTALL_PREFIX="$PREFIX"
+          cmake --build build/zlib --parallel
+          cmake --install build/zlib
+
+          cmake -S source/jpeg-turbo -B build/jpeg-turbo -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DANDROID_ABI="$ABI" \
+            -DANDROID_PLATFORM="android-$ANDROID_API" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DENABLE_SHARED=OFF \
+            -DENABLE_STATIC=ON -DWITH_SIMD=OFF -DWITH_TURBOJPEG=OFF \
+            -DCMAKE_INSTALL_PREFIX="$PREFIX"
+          cmake --build build/jpeg-turbo --parallel
+          cmake --install build/jpeg-turbo
+
+          cmake -S source/libpng -B build/libpng -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DANDROID_ABI="$ABI" \
+            -DANDROID_PLATFORM="android-$ANDROID_API" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DPNG_SHARED=OFF \
+            -DPNG_STATIC=ON -DPNG_TESTS=OFF -DPNG_TOOLS=OFF \
+            -DZLIB_ROOT="$PREFIX" -DCMAKE_PREFIX_PATH="$PREFIX" \
+            -DCMAKE_INSTALL_PREFIX="$PREFIX"
+          cmake --build build/libpng --parallel
+          cmake --install build/libpng
+
+          GIF_OBJ="$RUNNER_TEMP/gif-objects"
+          mkdir -p "$GIF_OBJ"
+          for unit in dgif_lib egif_lib gifalloc gif_err gif_hash; do
+            "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android$ANDROID_API-clang" \
+              --target=aarch64-linux-android$ANDROID_API -fPIC -O3 \
+              -Isource/giflib -c "source/giflib/$unit.c" -o "$GIF_OBJ/$unit.o"
+          done
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar" rcs "$ROOT/lib/arm64-v8a/libgif.a" "$GIF_OBJ"/*.o
+          cp source/giflib/*.h "$ROOT/include/"
+          cp source/giflib/COPYING "$ROOT/share/licenses/giflib-COPYING"
+
+          cmake -S source/lexbor -B build/lexbor -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DANDROID_ABI="$ABI" \
+            -DANDROID_PLATFORM="android-$ANDROID_API" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DLEXBOR_BUILD_SHARED=OFF \
+            -DLEXBOR_BUILD_STATIC=ON -DLEXBOR_BUILD_TESTS=OFF \
+            -DLEXBOR_BUILD_EXAMPLES=OFF -DLEXBOR_BUILD_UTILS=OFF \
+            -DLEXBOR_WITHOUT_THREADS=ON -DCMAKE_INSTALL_PREFIX="$PREFIX"
+          cmake --build build/lexbor --parallel
+          cmake --install build/lexbor
+
+          cp source/zlib/LICENSE "$ROOT/share/licenses/zlib-LICENSE"
+          cp source/jpeg-turbo/LICENSE.md "$ROOT/share/licenses/libjpeg-turbo-LICENSE.md"
+          cp source/libpng/LICENSE "$ROOT/share/licenses/libpng-LICENSE"
+          cp source/lexbor/LICENSE "$ROOT/share/licenses/lexbor-LICENSE"
+
+          find "$ROOT/lib" -type f -name '*.a' -print -quit | grep -q .
+          find "$ROOT/include" -type f -print -quit | grep -q .
+          for lib in "$ROOT"/lib/arm64-v8a/*.a; do
+            "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar" t "$lib" | grep -q .
+          done
+
+          cat > "$ROOT/ENGINE_SDK_MANIFEST.txt" <<EOF
+          SDK_SCHEMA=1
+          ABI=arm64-v8a
+          ANDROID_API_MIN=26
+          ZLIB_VERSION=$ZLIB_VERSION
+          LIBJPEG_TURBO_VERSION=$JPEG_TURBO_VERSION
+          LIBPNG_VERSION=$LIBPNG_VERSION
+          GIFLIB_VERSION=$GIFLIB_VERSION
+          LEXBOR_VERSION=$LEXBOR_VERSION
+          ARTIFACT_KIND=ANDROID_NDK_CROSS_COMPILED_STATIC_LIBRARIES
+          NOTE=Static libraries built from pinned upstream source; not yet wired into browser runtime.
+          EOF
+          (cd "$ROOT" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+
+      - name: Validate ARM64 archive and package
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$GITHUB_WORKSPACE/dist/supplemental-engines-android-arm64"
+          test -s "$ROOT/lib/arm64-v8a/libz.a"
+          test -s "$ROOT/lib/arm64-v8a/libjpeg.a"
+          test -s "$ROOT/lib/arm64-v8a/libpng.a"
+          test -s "$ROOT/lib/arm64-v8a/libgif.a"
+          find "$ROOT/lib/arm64-v8a" -type f -name '*.a' -print0 | while IFS= read -r -d '' archive; do
+            "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar" t "$archive" | grep -q .
+          done
+          tar -C dist -czf supplemental-engines-android-arm64.tar.gz supplemental-engines-android-arm64
+          sha256sum supplemental-engines-android-arm64.tar.gz > supplemental-engines-android-arm64.tar.gz.sha256
+
+      - name: Publish shared supplemental SDK bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="browser-engine-sdks"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+          gh release upload "$TAG" supplemental-engines-android-arm64.tar.gz supplemental-engines-android-arm64.tar.gz.sha256 --clobber --repo "$GITHUB_REPOSITORY"
+
+      - name: Publish each supplemental engine separately
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$GITHUB_WORKSPACE/dist/supplemental-engines-android-arm64"
+          OUT="$RUNNER_TEMP/individual"
+          mkdir -p "$OUT"
+          publish() {
+            local id="$1" title="$2" file="$3"
+            local archive="$OUT/$id-android-arm64.tar.gz"
+            local tag="engine-$id-android-arm64"
+            tar -C "$ROOT" -czf "$archive" "$file" include share/licenses ENGINE_SDK_MANIFEST.txt
+            sha256sum "$archive" > "$archive.sha256"
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release upload "$tag" "$archive" "$archive.sha256" --clobber --repo "$GITHUB_REPOSITORY"
+            else
+              gh release create "$tag" "$archive" "$archive.sha256" --repo "$GITHUB_REPOSITORY" \
+                --title "$title Android ARM64 SDK" \
+                --notes "Android arm64-v8a static SDK built from pinned upstream source with Android NDK. SHA256 is provided. Presence is not runtime integration."
+            fi
+          }
+          publish zlib "zlib" "lib/arm64-v8a/libz.a"
+          publish libjpeg-turbo "libjpeg-turbo" "lib/arm64-v8a/libjpeg.a"
+          publish libpng "libpng" "lib/arm64-v8a/libpng.a"
+          publish giflib "giflib" "lib/arm64-v8a/libgif.a"
+          publish lexbor "Lexbor HTML and CSS parser" "lib/arm64-v8a"
