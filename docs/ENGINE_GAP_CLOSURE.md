@@ -10,11 +10,11 @@
 
 | 要素 | 固定版 | 役割 | 生成物 |
 |---|---:|---|---|
-| zlib | 1.3.1 | DEFLATE圧縮、PNG等の基盤 | libz.a |
-| libjpeg-turbo | 3.1.1 | JPEGデコード/エンコード | libjpeg.a |
-| libpng | 1.6.50 | PNGデコード/エンコード | libpng.a |
+| zlib | 1.3.2 | DEFLATE圧縮、PNG等の基盤 | libz.a |
+| libjpeg-turbo | 3.2.0 | JPEGデコード/エンコード | libjpeg.a |
+| libpng | 1.6.59 | PNGデコード/エンコード | libpng.a |
 | giflib | 5.2.2 | GIFデコード | libgif.a |
-| Lexbor | v2.5.0 | HTML5解析、DOM/CSS関連モジュール | Lexbor static libraries |
+| Lexbor | v3.0.0 | HTML5解析、DOM/CSS関連モジュール | Lexbor static libraries |
 
 各SDKは個別GitHub Releaseに分けて公開し、共有Releaseにも統合アーカイブを配置する。Workflowが成功するまでは「ビルド済み」「公開済み」とみなさない。生成物の存在はブラウザへの接続・実行を意味しない。
 
