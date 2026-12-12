@@ -24,7 +24,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-\${{ github.event.workflow_run.head_branch || github.ref }}
+  group: android-${{ github.event.workflow_run.head_branch || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -36,12 +36,12 @@ jobs:
       - name: Checkout browser sources
         uses: actions/checkout@v6
         with:
-          ref: \${{ github.event_name == 'workflow_run' && 'main' || github.sha }}
+          ref: ${{ github.event_name == 'workflow_run' && 'main' || github.sha }}
           fetch-depth: 1
 
       - name: Download engine SDKs from shared release
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -144,7 +144,7 @@ jobs:
       - name: Upload unsigned APK and build-state manifest
         uses: actions/upload-artifact@v6
         with:
-          name: browser-release-unsigned-\${{ github.sha }}
+          name: browser-release-unsigned-${{ github.sha }}
           path: |
             app/build/outputs/apk/release/app-release-unsigned.apk
             build-state.txt
