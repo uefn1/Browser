@@ -16,7 +16,8 @@ on:
     branches: [main]
 
 permissions:
-  contents: write
+  actions: read
+  contents: read
 
 concurrency:
   group: android-${{ github.event.workflow_run.head_branch || github.ref }}
@@ -36,13 +37,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if gh release view "engine-sdk-v8-89da89877128f3f42d4d44cd40779e0973588448" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
-            && gh release view "engine-sdk-spidermonkey-79ef9b8f93e4522d4c0984b37e54ece74c0795d4" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "Both prebuilt engine SDK releases are not available yet."
+          find_successful_run() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$1/runs?branch=main&status=success&per_page=20" --jq '.workflow_runs[0].id // empty'
+          }
+          V8_RUN="$(find_successful_run v8-android.yml)"
+          SM_RUN="$(find_successful_run spidermonkey-android.yml)"
+          if [[ -n "$V8_RUN" && -n "$SM_RUN" ]]; then
+            V8_ARTIFACTS="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$V8_RUN/artifacts" --jq '[.artifacts[].name] | join(",")')"
+            SM_ARTIFACTS="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SM_RUN/artifacts" --jq '[.artifacts[].name] | join(",")')"
+            if [[ "$V8_ARTIFACTS" == *"v8-android-arm64-v2-89da89877128f3f42d4d44cd40779e0973588448"* && "$SM_ARTIFACTS" == *"spidermonkey-android-arm64-v2-79ef9b8f93e4522d4c0984b37e54ece74c0795d4"* ]]; then
+              echo "ready=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
           fi
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+          echo "Both successful engine SDK artifacts are not available yet."
 
   build:
     needs: check-sdks
@@ -62,14 +71,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/engine-sdks"
-          V8_TAG="engine-sdk-v8-89da89877128f3f42d4d44cd40779e0973588448"
-          SM_TAG="engine-sdk-spidermonkey-79ef9b8f93e4522d4c0984b37e54ece74c0795d4"
-          gh release download "$V8_TAG" --repo "$GITHUB_REPOSITORY" --pattern "v8-android-arm64.tar.gz" --dir "$RUNNER_TEMP/engine-sdks"
-          gh release download "$SM_TAG" --repo "$GITHUB_REPOSITORY" --pattern "spidermonkey-android-arm64.tar.gz" --dir "$RUNNER_TEMP/engine-sdks"
+          find_successful_run() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$1/runs?branch=main&status=success&per_page=20" --jq '.workflow_runs[0].id'
+          }
+          V8_RUN="$(find_successful_run v8-android.yml)"
+          SM_RUN="$(find_successful_run spidermonkey-android.yml)"
+          mkdir -p "$RUNNER_TEMP/engine-sdks/v8" "$RUNNER_TEMP/engine-sdks/spidermonkey"
+          gh run download "$V8_RUN" --repo "$GITHUB_REPOSITORY" --name "v8-android-arm64-v2-89da89877128f3f42d4d44cd40779e0973588448" --dir "$RUNNER_TEMP/engine-sdks/v8"
+          gh run download "$SM_RUN" --repo "$GITHUB_REPOSITORY" --name "spidermonkey-android-arm64-v2-79ef9b8f93e4522d4c0984b37e54ece74c0795d4" --dir "$RUNNER_TEMP/engine-sdks/spidermonkey"
           mkdir -p app/src/main/cpp/third_party/v8 app/src/main/cpp/third_party/spidermonkey
-          tar -xzf "$RUNNER_TEMP/engine-sdks/v8-android-arm64.tar.gz" -C app/src/main/cpp/third_party/v8
-          tar -xzf "$RUNNER_TEMP/engine-sdks/spidermonkey-android-arm64.tar.gz" -C app/src/main/cpp/third_party/spidermonkey
+          cp -a "$RUNNER_TEMP/engine-sdks/v8/." app/src/main/cpp/third_party/v8/
+          cp -a "$RUNNER_TEMP/engine-sdks/spidermonkey/." app/src/main/cpp/third_party/spidermonkey/
 
       - name: Validate native SDK layout and ARM64 architecture
         shell: bash
@@ -147,27 +159,3 @@ jobs:
             build-state.txt
           if-no-files-found: error
           retention-days: 14
-
-      - name: Publish unsigned GitHub Release asset
-        if: github.event_name == 'workflow_run' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "$GITHUB_REF" == "refs/heads/main" || "${{ github.event_name }}" == "workflow_run" ]]; then
-            release_tag="latest"
-            release_title="Latest Android Browser APK (unsigned)"
-            git tag -f "$release_tag" "$(git rev-parse HEAD)"
-            git push --force origin "refs/tags/$release_tag"
-          else
-            release_tag="$GITHUB_REF_NAME"
-            release_title="Android Browser $release_tag (unsigned)"
-          fi
-          release_asset="app/build/outputs/apk/release/app-release-unsigned.apk"
-          if gh release view "$release_tag" >/dev/null 2>&1; then
-            gh release upload "$release_tag" "$release_asset" --clobber
-            gh release edit "$release_tag" --title "$release_title" --notes "Unsigned ARM64 APK. V8 and SpiderMonkey SDK revisions and file hashes are recorded in build-state.txt."
-          else
-            gh release create "$release_tag" "$release_asset" --target "$(git rev-parse HEAD)" --title "$release_title" --notes "Unsigned ARM64 APK. V8 and SpiderMonkey SDK revisions and file hashes are recorded in build-state.txt."
-          fi
