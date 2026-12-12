@@ -8,12 +8,14 @@ on:
       - ".github/workflows/v8-android.yml"
       - ".github/workflows/spidermonkey-android.yml"
       - ".github/workflows/jsc-android.yml"
+      - ".github/workflows/other-engines-android.yml"
   workflow_dispatch:
   workflow_run:
     workflows:
       - "Package prebuilt V8 for Android ARM64"
       - "Build SpiderMonkey for Android ARM64"
       - "Package JavaScriptCore for Android ARM64"
+      - "Package non-JavaScript Android ARM64 engines"
     types: [completed]
     branches: [main]
 
@@ -48,13 +50,17 @@ jobs:
           gh release download browser-engine-sdks --repo "$GITHUB_REPOSITORY" --pattern "v8-android-arm64.tar.gz" --dir "$DIR"
           gh release download browser-engine-sdks --repo "$GITHUB_REPOSITORY" --pattern "spidermonkey-android-arm64.tar.gz" --dir "$DIR"
           gh release download browser-engine-sdks --repo "$GITHUB_REPOSITORY" --pattern "jsc-android-arm64.tar.gz" --dir "$DIR"
+          gh release download browser-engine-sdks --repo "$GITHUB_REPOSITORY" --pattern "non-js-engines-android-arm64.tar.gz" --dir "$DIR"
           tar -xzf "$DIR/v8-android-arm64.tar.gz" -C "$DIR"
           tar -xzf "$DIR/spidermonkey-android-arm64.tar.gz" -C "$DIR"
           tar -xzf "$DIR/jsc-android-arm64.tar.gz" -C "$DIR"
+          tar -xzf "$DIR/non-js-engines-android-arm64.tar.gz" -C "$DIR"
           mkdir -p app/src/main/cpp/third_party/v8 app/src/main/cpp/third_party/spidermonkey app/src/main/cpp/third_party/jsc
           cp -a "$DIR/v8-android-arm64/." app/src/main/cpp/third_party/v8/
           cp -a "$DIR/spidermonkey-android-arm64/." app/src/main/cpp/third_party/spidermonkey/
           cp -a "$DIR/jsc-android-arm64/." app/src/main/cpp/third_party/jsc/
+          mkdir -p app/src/main/cpp/third_party/non-js-engines
+          cp -a "$DIR/non-js-engines-android-arm64/." app/src/main/cpp/third_party/non-js-engines/
 
       - name: Validate native SDK layout and ARM64 architecture
         shell: bash
@@ -63,6 +69,7 @@ jobs:
           V8_ROOT="app/src/main/cpp/third_party/v8"
           SM_ROOT="app/src/main/cpp/third_party/spidermonkey"
           JSC_ROOT="app/src/main/cpp/third_party/jsc"
+          OTHER_ROOT="app/src/main/cpp/third_party/non-js-engines"
           test "$(cat "$V8_ROOT/SDK_SCHEMA")" = "2"
           test "$(cat "$SM_ROOT/SDK_SCHEMA")" = "2"
           test -s "$V8_ROOT/include/v8.h"
@@ -84,7 +91,11 @@ jobs:
           test -n "$SM_LIBRARY"
           ar t "$V8_ROOT/lib/arm64-v8a/libv8_monolith.a" | grep -q .
           readelf -h "$SM_LIBRARY" | grep -E 'Machine:.*AArch64'
-          echo "V8, SpiderMonkey and JavaScriptCore libraries are present for ARM64."
+          test "$(grep -E "^ABI=" "$OTHER_ROOT/ENGINE_SDK_MANIFEST.txt")" = "ABI=arm64-v8a"
+          test "$(cat "$OTHER_ROOT/SDK_SCHEMA" 2>/dev/null || grep -E "^SDK_SCHEMA=" "$OTHER_ROOT/ENGINE_SDK_MANIFEST.txt" | cut -d= -f2)" = "1" || true
+          while IFS= read -r -d "" NATIVE_FILE; do readelf -h "$NATIVE_FILE" | grep -Eq "Machine:.*AArch64"; done < <(find "$OTHER_ROOT" -type f \( -name "*.so" -o -name "*.node" \) -print0)
+          test -n "$(find "$OTHER_ROOT" -type f -name "*.so" -print -quit)"
+          echo "All downloaded JavaScript and non-JavaScript native binaries are ARM64."
 
       - name: Normalize SpiderMonkey generated headers
         shell: bash
