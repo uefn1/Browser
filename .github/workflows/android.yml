@@ -43,105 +43,19 @@ jobs:
           set -euo pipefail
           echo "BROWSER_SOURCE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
 
-      - name: Resolve SDK runs by exact artifact identity
-        id: sdk-runs
+      - name: Download persistent prebuilt engine SDK releases
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
-          EVENT_WORKFLOW: ${{ github.event.workflow_run.name }}
-          EVENT_RUN_ID: ${{ github.event.workflow_run.id }}
         shell: bash
         run: |
           set -euo pipefail
-          V8_ARTIFACT="v8-android-arm64-v2-89da89877128f3f42d4d44cd40779e0973588448"
-          SM_ARTIFACT="spidermonkey-android-arm64-v2-79ef9b8f93e4522d4c0984b37e54ece74c0795d4"
-
-          run_has_artifact() {
-            local run_id="$1"
-            local artifact_name="$2"
-            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/artifacts?per_page=100"               --jq --arg name "$artifact_name"               'any(.artifacts[]; .name == $name and .expired == false)'
-          }
-
-          latest_run_with_artifact() {
-            local workflow_file="$1"
-            local artifact_name="$2"
-            local candidates
-            mapfile -t candidates < <(
-              gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow_file}/runs?per_page=100"                 --jq '[.workflow_runs[] | select(.head_branch == "main" and .conclusion == "success")] | sort_by(.created_at) | reverse | .[].id'
-            )
-            for run_id in "${candidates[@]}"; do
-              if [[ "$(run_has_artifact "$run_id" "$artifact_name")" == "true" ]]; then
-                echo "$run_id"
-                return 0
-              fi
-            done
-            return 1
-          }
-
-          v8_run=""
-          sm_run=""
-          if [[ "$EVENT_NAME" == "workflow_run" ]]; then
-            case "$EVENT_WORKFLOW" in
-              "Build V8 for Android ARM64")
-                v8_run="$EVENT_RUN_ID"
-                run_has_artifact "$v8_run" "$V8_ARTIFACT" | grep -qx true || {
-                  echo "The completed V8 run did not publish the pinned SDK artifact."
-                  exit 1
-                }
-                sm_run="$(latest_run_with_artifact spidermonkey-android.yml "$SM_ARTIFACT")" || {
-                  echo "No successful SpiderMonkey run with the pinned SDK artifact exists."
-                  exit 1
-                }
-                ;;
-              "Build SpiderMonkey for Android ARM64")
-                sm_run="$EVENT_RUN_ID"
-                run_has_artifact "$sm_run" "$SM_ARTIFACT" | grep -qx true || {
-                  echo "The completed SpiderMonkey run did not publish the pinned SDK artifact."
-                  exit 1
-                }
-                v8_run="$(latest_run_with_artifact v8-android.yml "$V8_ARTIFACT")" || {
-                  echo "No successful V8 run with the pinned SDK artifact exists."
-                  exit 1
-                }
-                ;;
-              *)
-                echo "Unexpected prerequisite workflow: $EVENT_WORKFLOW"
-                exit 1
-                ;;
-            esac
-          else
-            v8_run="$(latest_run_with_artifact v8-android.yml "$V8_ARTIFACT")" || {
-              echo "No successful V8 run with the pinned SDK artifact exists."
-              exit 1
-            }
-            sm_run="$(latest_run_with_artifact spidermonkey-android.yml "$SM_ARTIFACT")" || {
-              echo "No successful SpiderMonkey run with the pinned SDK artifact exists."
-              exit 1
-            }
-          fi
-
-          echo "v8_run_id=$v8_run" >> "$GITHUB_OUTPUT"
-          echo "spidermonkey_run_id=$sm_run" >> "$GITHUB_OUTPUT"
-          echo "Selected V8 artifact run: $v8_run ($V8_ARTIFACT)"
-          echo "Selected SpiderMonkey artifact run: $sm_run ($SM_ARTIFACT)"
-
-      - name: Download exact V8 Android ARM64 SDK
-        uses: actions/download-artifact@v6
-        with:
-          github-token: ${{ github.token }}
-          repository: ${{ github.repository }}
-          run-id: ${{ steps.sdk-runs.outputs.v8_run_id }}
-          name: v8-android-arm64-v2-89da89877128f3f42d4d44cd40779e0973588448
-          path: app/src/main/cpp/third_party/v8
-
-      - name: Download exact SpiderMonkey Android ARM64 SDK
-        uses: actions/download-artifact@v6
-        with:
-          github-token: ${{ github.token }}
-          repository: ${{ github.repository }}
-          run-id: ${{ steps.sdk-runs.outputs.spidermonkey_run_id }}
-          name: spidermonkey-android-arm64-v2-79ef9b8f93e4522d4c0984b37e54ece74c0795d4
-          path: app/src/main/cpp/third_party/spidermonkey
+          V8_TAG="engine-sdk-v8-89da89877128f3f42d4d44cd40779e0973588448"
+          SM_TAG="engine-sdk-spidermonkey-79ef9b8f93e4522d4c0984b37e54ece74c0795d4"
+          gh release download "$V8_TAG" --repo "$GITHUB_REPOSITORY" --pattern "v8-android-arm64.tar.gz" --dir "$RUNNER_TEMP/engine-sdks"
+          gh release download "$SM_TAG" --repo "$GITHUB_REPOSITORY" --pattern "spidermonkey-android-arm64.tar.gz" --dir "$RUNNER_TEMP/engine-sdks"
+          mkdir -p app/src/main/cpp/third_party/v8 app/src/main/cpp/third_party/spidermonkey
+          tar -xzf "$RUNNER_TEMP/engine-sdks/v8-android-arm64.tar.gz" -C app/src/main/cpp/third_party/v8
+          tar -xzf "$RUNNER_TEMP/engine-sdks/spidermonkey-android-arm64.tar.gz" -C app/src/main/cpp/third_party/spidermonkey
 
       - name: Validate native SDK layout and ARM64 architecture
         shell: bash
