@@ -134,6 +134,8 @@ jobs:
           ninja -C out.gn/arm64.release -t commands v8_monolith > out.gn/arm64.release/compile-commands.txt
           test -s out.gn/arm64.release/compile-commands.txt
           cp "$ARGS" out.gn/arm64.release/args.used.gn
+          gn args out.gn/arm64.release --list > out.gn/arm64.release/args.full.txt
+          "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version | head -1 > out.gn/arm64.release/ndk-clang-version.txt
           echo "Generated Android ARM64 configuration using V8 v8gen.py."
 
       - name: Compile V8 monolithic library
