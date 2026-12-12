@@ -1,0 +1,144 @@
+name: Package non-JavaScript Android ARM64 engines
+
+on:
+  push:
+    paths:
+      - ".github/workflows/other-engines-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: other-engines-android-arm64
+  cancel-in-progress: false
+
+jobs:
+  package-engines:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      ABI: arm64-v8a
+      SDK_SCHEMA: "1"
+      SKIA_RELEASE: m143-da51f0d60e-5
+      YOGA_RELEASE: v7
+      WASM3_RELEASE: v0.9.1-beta.1
+      FFMPEG_VERSION: 8.1.9
+      CRONET_VERSION: 143.7445.0
+      WEBP_VERSION: 1.0.6
+      LIGHTNINGCSS_VERSION: 1.33.0
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Download pinned ARM64 prebuilts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p downloads dist/non-js-engines-android-arm64
+          cd downloads
+
+          curl -fL --retry 3 --retry-all-errors \
+            "https://github.com/HumbleUI/SkiaBuild/releases/download/${SKIA_RELEASE}/Skia-${SKIA_RELEASE}-android-Release-arm64.zip" -o skia-arm64.zip
+          echo "d0b794be6f79598bc80393c9d54e23ca76cead499836bef1563c67509f8c8a25  skia-arm64.zip" | sha256sum -c -
+
+          curl -fL --retry 3 --retry-all-errors \
+            "https://github.com/labolado/solar2d-plugin-yoga/releases/download/${YOGA_RELEASE}/plugin.yoga-android.tgz" -o yoga-arm64.tgz
+          echo "04a708d4379ef192a3f24719afd6abc68bf3b70b1e7f6797999a61fbee827f6e  yoga-arm64.tgz" | sha256sum -c -
+
+          curl -fL --retry 3 --retry-all-errors \
+            "https://github.com/wasm3/wasm3/releases/download/${WASM3_RELEASE}/wasm3-android-coremark.apk" -o wasm3-android.apk
+          echo "c3e75dc2fd7b2d8af3ac5dba1c4ba47e6d9a985c2e1de3b89e917bc4edf27f1a  wasm3-android.apk" | sha256sum -c -
+
+          curl -fL --retry 3 --retry-all-errors \
+            "https://github.com/kakakakacat/WebpPlayer/releases/download/v${WEBP_VERSION}/player-${WEBP_VERSION}.aar" -o webp-player.aar
+          echo "7d1b9c1a821cb0df9acd20ce3d7a06fa9e526a064105103a6aa9acdbdb117c4c  webp-player.aar" | sha256sum -c -
+
+          FFMPEG_BASE="https://repo.maven.apache.org/maven2/dev/ffmpegkit-maintained/ffmpeg-kit-full/${FFMPEG_VERSION}/ffmpeg-kit-full-${FFMPEG_VERSION}"
+          curl -fL --retry 3 --retry-all-errors "${FFMPEG_BASE}.aar" -o ffmpeg-full.aar
+          curl -fL --retry 3 --retry-all-errors "${FFMPEG_BASE}.aar.sha256" -o ffmpeg-full.aar.sha256
+          echo "$(tr -d '[:space:]' < ffmpeg-full.aar.sha256)  ffmpeg-full.aar" | sha256sum -c -
+
+          CRONET_BASE="https://dl.google.com/dl/android/maven2/org/chromium/net/cronet-bundled/${CRONET_VERSION}/cronet-bundled-${CRONET_VERSION}"
+          curl -fL --retry 3 --retry-all-errors "${CRONET_BASE}.aar" -o cronet-bundled.aar
+          curl -fL --retry 3 --retry-all-errors "${CRONET_BASE}.aar.sha1" -o cronet-bundled.aar.sha1
+          echo "$(tr -d '[:space:]' < cronet-bundled.aar.sha1)  cronet-bundled.aar" | sha1sum -c -
+
+          npm pack "lightningcss-android-arm64@${LIGHTNINGCSS_VERSION}" --pack-destination .
+          mv "lightningcss-android-arm64-${LIGHTNINGCSS_VERSION}.tgz" lightningcss-android-arm64.tgz
+
+      - name: Extract and validate Android ARM64 binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$GITHUB_WORKSPACE/dist/non-js-engines-android-arm64"
+          mkdir -p "$ROOT"/{skia,yoga,wasm3,webp,ffmpeg,cronet,css-parser-node}
+          unzip -q downloads/skia-arm64.zip -d "$ROOT/skia"
+          tar -xzf downloads/yoga-arm64.tgz -C "$ROOT/yoga"
+          unzip -q downloads/wasm3-android.apk 'lib/arm64-v8a/*' -d "$RUNNER_TEMP/wasm3-apk"
+          cp -a "$RUNNER_TEMP/wasm3-apk/lib/arm64-v8a/." "$ROOT/wasm3/"
+          unzip -q downloads/webp-player.aar -d "$RUNNER_TEMP/webp-aar"
+          unzip -q downloads/ffmpeg-full.aar -d "$RUNNER_TEMP/ffmpeg-aar"
+          unzip -q downloads/cronet-bundled.aar -d "$RUNNER_TEMP/cronet-aar"
+          mkdir -p "$ROOT/webp/lib/arm64-v8a" "$ROOT/ffmpeg/lib/arm64-v8a" "$ROOT/cronet/lib/arm64-v8a"
+          cp -a "$RUNNER_TEMP/webp-aar/jni/arm64-v8a/." "$ROOT/webp/lib/arm64-v8a/"
+          cp -a "$RUNNER_TEMP/ffmpeg-aar/jni/arm64-v8a/." "$ROOT/ffmpeg/lib/arm64-v8a/"
+          cp -a "$RUNNER_TEMP/cronet-aar/jni/arm64-v8a/." "$ROOT/cronet/lib/arm64-v8a/"
+          cp downloads/{skia-arm64.zip,yoga-arm64.tgz,wasm3-android.apk,webp-player.aar,ffmpeg-full.aar,cronet-bundled.aar,lightningcss-android-arm64.tgz} "$ROOT/"
+
+          mkdir -p "$RUNNER_TEMP/lightningcss"
+          tar -xzf downloads/lightningcss-android-arm64.tgz -C "$RUNNER_TEMP/lightningcss"
+          find "$RUNNER_TEMP/lightningcss" -type f \( -name '*.node' -o -name 'package.json' \) -exec cp --parents {} "$ROOT/css-parser-node/" \;
+
+          find "$ROOT" -type f \( -name '*.so' -o -name '*.node' \) -print0 > "$RUNNER_TEMP/native-files"
+          test -s "$RUNNER_TEMP/native-files"
+          while IFS= read -r -d '' file; do
+            readelf -h "$file" | grep -Eq 'Machine:.*AArch64' || {
+              echo "Non-ARM64 native binary rejected: $file" >&2
+              exit 1
+            }
+          done < "$RUNNER_TEMP/native-files"
+
+          test -n "$(find "$ROOT/skia" -type f \( -name 'libskia.so' -o -name 'libskia.a' \) -print -quit)"
+          test -n "$(find "$ROOT/yoga" -type f -name '*.so' -print -quit)"
+          test -n "$(find "$ROOT/wasm3" -type f -name '*.so' -print -quit)"
+          test -s "$ROOT/webp/lib/arm64-v8a/libwebpview.so" || find "$ROOT/webp/lib/arm64-v8a" -type f -name '*.so' | grep -q .
+          find "$ROOT/ffmpeg/lib/arm64-v8a" -type f -name '*.so' | grep -q .
+          find "$ROOT/cronet/lib/arm64-v8a" -type f -name '*.so' | grep -q .
+          find "$ROOT/css-parser-node" -type f -name '*.node' | grep -q .
+
+          cat > "$ROOT/ENGINE_SDK_MANIFEST.txt" <<EOF
+          SDK_SCHEMA=1
+          ABI=arm64-v8a
+          SKIA_RELEASE=$SKIA_RELEASE
+          YOGA_RELEASE=$YOGA_RELEASE
+          WASM3_RELEASE=$WASM3_RELEASE
+          FFMPEG_VERSION=$FFMPEG_VERSION
+          CRONET_VERSION=$CRONET_VERSION
+          WEBP_VERSION=$WEBP_VERSION
+          LIGHTNINGCSS_VERSION=$LIGHTNINGCSS_VERSION
+          HTML_PARSER=NOT_AVAILABLE_AS_VERIFIED_PREBUILT_ARM64_SDK
+          STYLE_RESOLVER=NOT_AVAILABLE_AS_VERIFIED_PREBUILT_ARM64_SDK
+          FONT_ENGINE=SKIA_AND_FFMPEG_BUNDLED_DEPENDENCIES_REQUIRES_API_AUDIT
+          EOF
+          (cd "$ROOT" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+
+      - name: Package non-JavaScript engine SDK bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -C dist -czf non-js-engines-android-arm64.tar.gz non-js-engines-android-arm64
+          test -s non-js-engines-android-arm64.tar.gz
+          tar -tzf non-js-engines-android-arm64.tar.gz | grep -q 'ENGINE_SDK_MANIFEST.txt'
+
+      - name: Publish ARM64 SDK bundle to shared engine release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: browser-engine-sdks
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+          gh release upload "$RELEASE_TAG" non-js-engines-android-arm64.tar.gz --clobber --repo "$GITHUB_REPOSITORY"
