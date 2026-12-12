@@ -92,7 +92,7 @@ jobs:
           ar t "$V8_ROOT/lib/arm64-v8a/libv8_monolith.a" | grep -q .
           readelf -h "$SM_LIBRARY" | grep -E 'Machine:.*AArch64'
           test "$(grep -E "^ABI=" "$OTHER_ROOT/ENGINE_SDK_MANIFEST.txt")" = "ABI=arm64-v8a"
-          test "$(cat "$OTHER_ROOT/SDK_SCHEMA" 2>/dev/null || grep -E "^SDK_SCHEMA=" "$OTHER_ROOT/ENGINE_SDK_MANIFEST.txt" | cut -d= -f2)" = "1" || true
+          test "$(cat "$OTHER_ROOT/SDK_SCHEMA")" = "1"
           while IFS= read -r -d "" NATIVE_FILE; do readelf -h "$NATIVE_FILE" | grep -Eq "Machine:.*AArch64"; done < <(find "$OTHER_ROOT" -type f \( -name "*.so" -o -name "*.node" \) -print0)
           test -n "$(find "$OTHER_ROOT" -type f -name "*.so" -print -quit)"
           echo "All downloaded JavaScript and non-JavaScript native binaries are ARM64."
