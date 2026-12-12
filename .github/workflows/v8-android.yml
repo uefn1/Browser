@@ -1,4 +1,4 @@
-name: Build V8 for Android ARM64
+name: Package prebuilt V8 for Android ARM64
 
 on:
   push:
@@ -14,11 +14,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-v8:
+  package-v8:
     runs-on: ubuntu-24.04
-    timeout-minutes: 360
+    timeout-minutes: 30
     env:
-      V8_COMMIT: 89da89877128f3f42d4d44cd40779e0973588448
+      V8_VERSION: "15.7.112.23"
+      V8_SOURCE_RELEASE: "v15.7.112.23-7"
+      V8_SOURCE_REPOSITORY: "haroel/v8-build"
+      V8_LIBRARY_SHA256: "afd40e1c4c44dbc7f2691bdb7004da2bbc97da93e56fa7c87beed798ee3236bb"
+      V8_HEADERS_SHA256: "051d59ed8bb29328eb0d5c30c3f174989c3463ffd23943d97fdd9f7eb7a079f9"
     steps:
       - name: Checkout browser sources
         uses: actions/checkout@v6
@@ -26,149 +30,54 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Restore V8 source and tool caches
-        uses: actions/cache@v4
-        with:
-          path: |
-            ${{ runner.temp }}/v8-work
-            ${{ runner.temp }}/depot_tools
-          key: v8-android-arm64-${{ runner.os }}-${{ env.V8_COMMIT }}-ndk27-v3
-          restore-keys: |
-            v8-android-arm64-${{ runner.os }}-
-
-      - name: Prepare build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y git curl python3 python3-pip pkg-config ninja-build clang lld
-
-      - name: Install or reuse depot_tools
+      - name: Download pinned prebuilt V8 ARM64 artifacts
         shell: bash
         run: |
           set -euo pipefail
-          if [[ ! -x "$RUNNER_TEMP/depot_tools/gclient" ]]; then
-            rm -rf "$RUNNER_TEMP/depot_tools"
-            git -c protocol.version=2 clone --depth=1 --single-branch --no-tags --filter=blob:none https://chromium.googlesource.com/chromium/tools/depot_tools.git "$RUNNER_TEMP/depot_tools"
-          fi
-          echo "$RUNNER_TEMP/depot_tools" >> "$GITHUB_PATH"
-          echo "DEPOT_TOOLS_DIR=$RUNNER_TEMP/depot_tools" >> "$GITHUB_ENV"
+          BASE="https://github.com/${V8_SOURCE_REPOSITORY}/releases/download/${V8_SOURCE_RELEASE}"
+          WORK="$RUNNER_TEMP/prebuilt-v8"
+          mkdir -p "$WORK/library" "$WORK/headers"
+          curl --fail --location --retry 3 --retry-all-errors \
+            "$BASE/libv8_monolith-android-arm64.zip" \
+            -o "$WORK/libv8_monolith-android-arm64.zip"
+          curl --fail --location --retry 3 --retry-all-errors \
+            "$BASE/include-android.zip" \
+            -o "$WORK/include-android.zip"
+          echo "$V8_LIBRARY_SHA256  $WORK/libv8_monolith-android-arm64.zip" | sha256sum --check
+          echo "$V8_HEADERS_SHA256  $WORK/include-android.zip" | sha256sum --check
+          unzip -q "$WORK/libv8_monolith-android-arm64.zip" -d "$WORK/library"
+          unzip -q "$WORK/include-android.zip" -d "$WORK/headers"
+          test -s "$WORK/library/libv8_monolith.a"
+          test -s "$WORK/library/args.gn"
+          test -s "$WORK/library/args.full.txt"
+          test -s "$WORK/headers/include/v8.h"
+          llvm-ar t "$WORK/library/libv8_monolith.a" | grep -q .
+          echo "PREBUILT_V8_VERIFIED: V8 $V8_VERSION / $V8_SOURCE_RELEASE / Android arm64"
 
-      - name: Fetch pinned V8 source and Android dependencies
+      - name: Assemble V8 Android ARM64 SDK
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/v8-work"
-          cd "$RUNNER_TEMP/v8-work"
-          if [[ ! -d v8/.git ]]; then
-            git -c protocol.version=2 clone --depth=1 --single-branch --no-tags --filter=blob:none --no-checkout https://chromium.googlesource.com/v8/v8.git v8
-          fi
-          if ! git -C v8 cat-file -e "$V8_COMMIT^{commit}" 2>/dev/null; then
-            git -c protocol.version=2 -C v8 fetch --filter=blob:none --depth=1 --no-tags origin "$V8_COMMIT"
-          fi
-          git -C v8 checkout --detach "$V8_COMMIT"
-          cat > .gclient <<'EOF'
-          solutions = [
-            {
-              "name": "v8",
-              "url": "https://chromium.googlesource.com/v8/v8.git",
-              "managed": False,
-              "custom_deps": {},
-              "custom_vars": {},
-            },
-          ]
-          target_os = ["android"]
-          EOF
-          gclient sync --no-history --jobs=16
-          # V8's standalone DEPS may not materialize Chromium's prebuilt
-          # compiler until hooks are explicitly run.
-          gclient runhooks --force
-          test -f "$DEPOT_TOOLS_DIR/python3_bin_reldir.txt"
-          git -C v8 rev-parse HEAD | grep -Fx "$V8_COMMIT"
-          test -x v8/third_party/llvm-build/Release+Asserts/bin/clang++ || {
-            echo "Chromium Clang hook did not provision the pinned compiler."
-            find v8/third_party/llvm-build -maxdepth 5 -type f -name clang++ -print 2>/dev/null | head -30 || true
-            exit 1
-          }
-
-      - name: Install pinned Android NDK
-        shell: bash
-        run: |
-          set -euo pipefail
-          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print | sort -V | tail -1)"
-          test -x "$SDKMANAGER"
-          set +o pipefail
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
-          LICENSE_STATUS="${PIPESTATUS[1]}"
-          set -o pipefail
-          if [[ "$LICENSE_STATUS" -ne 0 ]]; then
-            echo "Android SDK license acceptance failed (sdkmanager exit: $LICENSE_STATUS)"
-            exit "$LICENSE_STATUS"
-          fi
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "ndk;27.2.12479018"
-          NDK_ROOT="$SDK_ROOT/ndk/27.2.12479018"
-          test -x "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++"
-          echo "ANDROID_NDK_ROOT=$NDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$NDK_ROOT" >> "$GITHUB_ENV"
-          echo "Using NDK clang: $("$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version | head -1)"
-
-      - name: Generate Android ARM64 configuration with official V8 script
-        working-directory: ${{ runner.temp }}/v8-work/v8
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 tools/dev/v8gen.py arm64.release
-          ARGS="out.gn/arm64.release/args.gn"
-          cat >> "$ARGS" <<'EOF'
-          target_os = "android"
-          target_cpu = "arm64"
-          v8_target_cpu = "arm64"
-          is_component_build = false
-          v8_monolithic = true
-          v8_use_external_startup_data = false
-          symbol_level = 0
-          EOF
-          gn gen out.gn/arm64.release
-          grep -F 'target_os = "android"' "$ARGS"
-          grep -F 'target_cpu = "arm64"' "$ARGS"
-          grep -F 'v8_target_cpu = "arm64"' "$ARGS"
-          ninja -C out.gn/arm64.release -t commands v8_monolith > out.gn/arm64.release/compile-commands.txt
-          test -s out.gn/arm64.release/compile-commands.txt
-          cp "$ARGS" out.gn/arm64.release/args.used.gn
-          gn args out.gn/arm64.release --list > out.gn/arm64.release/args.full.txt
-          "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version | head -1 > out.gn/arm64.release/ndk-clang-version.txt
-          echo "Generated Android ARM64 configuration using V8 v8gen.py."
-
-      - name: Compile V8 monolithic library
-        working-directory: ${{ runner.temp }}/v8-work/v8
-        shell: bash
-        run: |
-          set -euo pipefail
-          JOBS="$(nproc)"
-          ninja -C out.gn/arm64.release -j"$JOBS" v8_monolith
-          test -s out.gn/arm64.release/obj/libv8_monolith.a
-          "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h out.gn/arm64.release/obj/libv8_monolith.a | grep -m 1 -F "Machine: AArch64"
-
-      - name: Package V8 ARM64 SDK with provenance
-        working-directory: ${{ runner.temp }}/v8-work/v8
-        shell: bash
-        run: |
-          set -euo pipefail
+          WORK="$RUNNER_TEMP/prebuilt-v8"
           DEST="$GITHUB_WORKSPACE/dist/v8-android-arm64"
           mkdir -p "$DEST/include" "$DEST/lib/arm64-v8a"
-          cp -R include/. "$DEST/include/"
-          cp out.gn/arm64.release/obj/libv8_monolith.a "$DEST/lib/arm64-v8a/"
-          cp out.gn/arm64.release/args.used.gn "$DEST/"
-          cp out.gn/arm64.release/args.full.txt "$DEST/"
-          cp out.gn/arm64.release/ndk-clang-version.txt "$DEST/NDK_CLANG_MAJOR_VERSION"
-          git rev-parse HEAD > "$DEST/V8_COMMIT"
-          printf '%s\n' "target_os=android" "target_cpu=arm64" "v8_target_cpu=arm64" > "$DEST/TARGET"
-          printf '%s\n' "2" > "$DEST/SDK_SCHEMA"
+          cp -R "$WORK/headers/include/." "$DEST/include/"
+          install -m 0644 "$WORK/library/libv8_monolith.a" "$DEST/lib/arm64-v8a/libv8_monolith.a"
+          cp "$WORK/library/args.gn" "$DEST/args.gn"
+          cp "$WORK/library/args.full.txt" "$DEST/args.full.txt"
+          printf '%s\n' "$V8_VERSION" > "$DEST/V8_VERSION"
+          printf '%s\n' "$V8_SOURCE_RELEASE" > "$DEST/V8_SOURCE_RELEASE"
+          printf '%s\n' "$V8_SOURCE_REPOSITORY" > "$DEST/V8_SOURCE_REPOSITORY"
           printf '%s\n' "arm64-v8a" > "$DEST/ABI"
-          printf '%s\n' "27.2.12479018" > "$DEST/NDK_VERSION"
-          "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version | head -1 > "$DEST/NDK_CLANG_VERSION"
+          printf '%s\n' "android/arm64" > "$DEST/TARGET"
+          printf '%s\n' "release" > "$DEST/BUILD_TYPE"
+          printf '%s\n' "2" > "$DEST/SDK_SCHEMA"
           test -s "$DEST/include/v8.h"
+          test -s "$DEST/include/libplatform/libplatform.h"
           test -s "$DEST/lib/arm64-v8a/libv8_monolith.a"
-          test "$(cat "$DEST/V8_COMMIT")" = "$V8_COMMIT"
+          grep -F 'target_os="android"' "$DEST/args.gn"
+          grep -F 'target_cpu="arm64"' "$DEST/args.gn"
+          grep -F 'v8_monolithic=true' "$DEST/args.gn"
           (cd "$DEST" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
 
       - name: Package V8 SDK archive
@@ -176,6 +85,7 @@ jobs:
           set -euo pipefail
           tar -C dist -czf v8-android-arm64.tar.gz v8-android-arm64
           test -s v8-android-arm64.tar.gz
+          tar -tzf v8-android-arm64.tar.gz | grep -F 'v8-android-arm64/lib/arm64-v8a/libv8_monolith.a'
 
       - name: Publish V8 SDK to shared engine release
         env:
@@ -184,6 +94,6 @@ jobs:
         run: |
           set -euo pipefail
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" --title "Browser Engine SDKs" --notes "Shared Android ARM64 engine SDKs." || gh release view "$RELEASE_TAG" >/dev/null
+            gh release create "$RELEASE_TAG" --title "Browser Engine SDKs" --notes "Shared Android ARM64 engine SDKs. V8 is sourced from the pinned prebuilt release $V8_SOURCE_REPOSITORY@$V8_SOURCE_RELEASE." || gh release view "$RELEASE_TAG" >/dev/null
           fi
           gh release upload "$RELEASE_TAG" v8-android-arm64.tar.gz --clobber
