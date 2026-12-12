@@ -36,7 +36,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if gh release view "engine-sdk-v8-89da89877128f3f42d4d44cd40779e0973588448" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \\
+          if gh release view "engine-sdk-v8-89da89877128f3f42d4d44cd40779e0973588448" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
             && gh release view "engine-sdk-spidermonkey-79ef9b8f93e4522d4c0984b37e54ece74c0795d4" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
@@ -89,7 +89,7 @@ jobs:
           test "$(cat "$SM_ROOT/FIREFOX_COMMIT")" = "79ef9b8f93e4522d4c0984b37e54ece74c0795d4"
           SM_LIBRARY="$(find "$SM_ROOT/lib/arm64-v8a" -maxdepth 1 -type f -name 'libmozjs*.so' -print -quit)"
           test -n "$SM_LIBRARY"
-          readelf -h "$V8_ROOT/lib/arm64-v8a/libv8_monolith.a" | grep -m 1 -F "AArch64"
+          "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h "$V8_ROOT/lib/arm64-v8a/libv8_monolith.a" | grep -m 1 -F "AArch64"
           readelf -h "$SM_LIBRARY" | grep -F "Machine:" | grep -F "AArch64"
           echo "V8 and SpiderMonkey SDKs are ARM64."
 
