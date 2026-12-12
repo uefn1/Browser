@@ -10,7 +10,7 @@ This inventory covers the non-JavaScript domains in `ENGINE_API_SPEC.md`. The pa
 |---|---|---:|---|---|---|
 | Graphics | Skia | m143-da51f0d60e-5 | Unofficial prebuilt Android Release ZIP | ZIP SHA-256 pinned; native archive/library checked | SDK download only; not wired into the compositor |
 | Layout | Facebook Yoga | 3.2.1 | Unofficial Android ARM64 release archive | SHA-256 pinned; AArch64 ELF checked | Flexbox backend candidate; not wired into browser layout |
-| Network | Chromium Cronet | 143.7445.0 | Official Google Maven AAR | ARM64 JNI libraries extracted and checked | SDK download only; current network adapter remains platform HTTP |
+| Network | Chromium Cronet | 500.1.0 | Official Google Maven AAR | ARM64 JNI libraries extracted and checked | SDK download only; current network adapter remains platform HTTP |
 | Image | WebpPlayer / libwebp | 1.0.6 | Unofficial Android AAR | SHA-256 pinned; AArch64 ELF checked | Animated WebP-specific decoder; not a general image decoder |
 | Image + Media | FFmpegKit maintained full LGPL | 8.1.9 | Community-maintained Maven Central AAR | Maven SHA-256 checked; ARM64 JNI libraries extracted and checked | SDK download only; no browser playback/decoder adapter wired |
 | WebAssembly | wasm3 | 0.9.1-beta.1 | Upstream Android sample APK; native library extracted | APK SHA-256 pinned; AArch64 ELF checked | Interpreter SDK candidate; not wired to WebAssemblyEngine |
