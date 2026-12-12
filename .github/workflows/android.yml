@@ -53,7 +53,7 @@ jobs:
       - name: Checkout browser sources
         uses: actions/checkout@v6
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.event_name == 'workflow_run' && 'main' || github.sha }}
           fetch-depth: 1
 
       - name: Download persistent prebuilt engine SDK releases
@@ -130,7 +130,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo run --release --manifest-path tools/build-orchestrator/Cargo.toml -- validate-sdks
+          GITHUB_SHA="$(git rev-parse HEAD)" cargo run --release --manifest-path tools/build-orchestrator/Cargo.toml -- validate-sdks
 
       - name: Build unsigned Release APK
         run: cargo run --release --manifest-path tools/build-orchestrator/Cargo.toml -- build-apks
