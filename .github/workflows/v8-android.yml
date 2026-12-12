@@ -206,9 +206,9 @@ jobs:
           printf '%s\n' "arm64-v8a" > "$DEST/ABI"
           printf '%s\n' "27.2.12479018" > "$DEST/NDK_VERSION"
           "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version | head -1 > "$DEST/NDK_CLANG_VERSION"
-          test -s "$DEST/include/v8.h"
+          printf '%s\\n' "2" > "$DEST/SDK_SCHEMA"\n          test -s "$DEST/include/v8.h"
           test -s "$DEST/lib/arm64-v8a/libv8_monolith.a"
-          test "$(cat "$DEST/V8_COMMIT")" = "$V8_COMMIT"
+          test "$(cat "$DEST/V8_COMMIT")" = "$V8_COMMIT"\n          (cd "$DEST" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
 
       - name: Upload V8 SDK artifact
         uses: actions/upload-artifact@v6
