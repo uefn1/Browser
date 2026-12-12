@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
   workflow_run:
     workflows:
-      - "Build V8 for Android ARM64"
+      - "Package prebuilt V8 for Android ARM64"
       - "Build SpiderMonkey for Android ARM64"
     types: [completed]
     branches: [main]
