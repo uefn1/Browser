@@ -146,8 +146,6 @@ jobs:
           v8_monolithic=true
           v8_use_external_startup_data=false
           symbol_level=0
-          clang_base_path="$CHROMIUM_LLVM"
-          clang_version="$CHROMIUM_CLANG_VERSION"
           clang_use_chrome_plugins=false
           EOF
           )"
@@ -157,15 +155,9 @@ jobs:
           grep -F 'target_os = "android"' "$ARGS_FILE"
           grep -F 'target_cpu = "arm64"' "$ARGS_FILE"
           grep -F 'v8_target_cpu = "arm64"' "$ARGS_FILE"
-          grep -F "clang_base_path = \"$CHROMIUM_LLVM\"" "$ARGS_FILE"
-          grep -F "clang_version = \"$CHROMIUM_CLANG_VERSION\"" "$ARGS_FILE"
 
           ninja -C out.gn/android_arm64.release -t commands v8_monolith > out.gn/android_arm64.release/compile-commands.txt
-          grep -F "$CHROMIUM_CLANG" out.gn/android_arm64.release/compile-commands.txt >/dev/null || {
-            echo "V8 compile commands do not use the pinned Chromium clang"
-            grep -m 20 -E 'clang\+\+|clang' out.gn/android_arm64.release/compile-commands.txt || true
-            exit 1
-          }
+          grep -Eq '(^|\/)(clang\+\+|clang)( |$)' out.gn/android_arm64.release/compile-commands.txt || { echo "No Clang compiler invocation found"; head -40 out.gn/android_arm64.release/compile-commands.txt; exit 1; }
           test -s out.gn/android_arm64.release/compile-commands.txt
           gn args out.gn/android_arm64.release --list > out.gn/android_arm64.release/args.full.txt
           cp "$ARGS_FILE" out.gn/android_arm64.release/args.used.gn
@@ -198,7 +190,6 @@ jobs:
           cp out.gn/android_arm64.release/args.used.gn "$DEST/"
           cp out.gn/android_arm64.release/args.full.txt "$DEST/"
           cp out.gn/android_arm64.release/chromium-clang-version.txt "$DEST/V8_CLANG_VERSION"
-          cp out.gn/android_arm64.release/chromium-clang-resource-dir.txt "$DEST/V8_CLANG_RESOURCE_DIR"
           cp out.gn/android_arm64.release/ndk-clang-version.txt "$DEST/NDK_CLANG_MAJOR_VERSION"
           git rev-parse HEAD > "$DEST/V8_COMMIT"
           printf '%s\n' "target_os=android" "target_cpu=arm64" "v8_target_cpu=arm64" > "$DEST/TARGET"
@@ -218,18 +209,3 @@ jobs:
           path: dist/v8-android-arm64/
           if-no-files-found: error
           retention-days: 30
-
-      - name: Publish reusable V8 Android SDK release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/v8-android-arm64.tar.gz"
-          tar -czf "$archive" -C dist/v8-android-arm64 .
-          tag="engine-sdk-v8-$V8_COMMIT"
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$tag" "$archive" --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create "$tag" "$archive" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "V8 Android ARM64 SDK $V8_COMMIT" --notes "Pinned prebuilt V8 SDK for Android arm64-v8a. SDK metadata and checksums are included in the archive."
-          fi
