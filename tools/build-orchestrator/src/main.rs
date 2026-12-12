@@ -42,8 +42,6 @@ impl Stage {
 struct BuildState {
     stage: Stage,
     repository_commit: String,
-    v8_run_id: String,
-    spidermonkey_run_id: String,
     abi: String,
     ndk_version: String,
     clang_version: String,
@@ -59,8 +57,6 @@ impl BuildState {
             "schema=3".to_owned(),
             format!("stage={}", self.stage.as_str()),
             format!("repository_commit={}", self.repository_commit),
-            format!("v8_run_id={}", self.v8_run_id),
-            format!("spidermonkey_run_id={}", self.spidermonkey_run_id),
             format!("abi={}", self.abi),
             format!("ndk_version={}", self.ndk_version),
             format!("clang_version={}", self.clang_version.replace('\n', " ")),
@@ -96,8 +92,6 @@ impl BuildState {
         Ok(Self {
             stage: Stage::parse(&get("stage")?)?,
             repository_commit: get("repository_commit")?,
-            v8_run_id: get("v8_run_id")?,
-            spidermonkey_run_id: get("spidermonkey_run_id")?,
             abi: get("abi")?,
             ndk_version: get("ndk_version")?,
             clang_version: get("clang_version")?,
@@ -228,8 +222,6 @@ fn validate_sdks() -> Result<(), String> {
     let state = BuildState {
         stage: Stage::SdkValidated,
         repository_commit: required_env("GITHUB_SHA")?,
-        v8_run_id: required_env("V8_RUN_ID")?,
-        spidermonkey_run_id: required_env("SPIDERMONKEY_RUN_ID")?,
         abi: ABI.into(),
         ndk_version: ndk,
         clang_version: clang,
@@ -377,8 +369,6 @@ mod tests {
         let state = BuildState {
             stage: Stage::SdkValidated,
             repository_commit: "commit".into(),
-            v8_run_id: "1".into(),
-            spidermonkey_run_id: "2".into(),
             abi: ABI.into(),
             ndk_version: NDK_VERSION.into(),
             clang_version: "clang version test".into(),
