@@ -134,10 +134,19 @@ jobs:
           readelf -h "$SM_LIBRARY" | grep -F "Machine:" | grep -F "AArch64"
           (cd "$GITHUB_WORKSPACE/dist/spidermonkey-android-arm64" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
 
-      - name: Upload SpiderMonkey SDK
-        uses: actions/upload-artifact@v6
-        with:
-          name: spidermonkey-android-arm64-v2-${{ env.FIREFOX_REVISION }}
-          path: dist/spidermonkey-android-arm64/
-          if-no-files-found: error
-          retention-days: 30
+      - name: Package SpiderMonkey SDK archive
+        run: |
+          set -euo pipefail
+          tar -C dist -czf spidermonkey-android-arm64.tar.gz spidermonkey-android-arm64
+          test -s spidermonkey-android-arm64.tar.gz
+
+      - name: Publish SpiderMonkey SDK to shared engine release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: browser-engine-sdks
+        run: |
+          set -euo pipefail
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --title "Browser Engine SDKs" --notes "Shared Android ARM64 engine SDKs." || gh release view "$RELEASE_TAG" >/dev/null
+          fi
+          gh release upload "$RELEASE_TAG" spidermonkey-android-arm64.tar.gz --clobber
