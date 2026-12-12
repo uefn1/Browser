@@ -27,6 +27,9 @@ jobs:
       CRONET_VERSION: 500.1.0
       WEBP_VERSION: 1.0.6
       LIGHTNINGCSS_VERSION: 1.33.0
+      SERVO_VERSION: v0.9.0
+      FREETYPE_VERSION: 25.8.1-2.13.3
+      HARFBUZZ_VERSION: 0.1.0
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -69,12 +72,21 @@ jobs:
           npm pack "lightningcss-android-arm64@${LIGHTNINGCSS_VERSION}" --pack-destination .
           mv "lightningcss-android-arm64-${LIGHTNINGCSS_VERSION}.tgz" lightningcss-android-arm64.tgz
 
+          curl -fL --retry 3 --retry-all-errors \
+            "https://github.com/servo/servo/releases/download/${SERVO_VERSION}/servo-aarch64-android.aar" -o servo-android-arm64.aar
+          echo "a0d405b1a1eb008ce06b00d16ef9d1b459ab621bf0d5b564c9e079243b5736da  servo-android-arm64.aar" | sha256sum -c -
+
+          FREETYPE_BASE="https://repo.maven.apache.org/maven2/io/github/generaloss/freetype-jni-natives-android/${FREETYPE_VERSION}/freetype-jni-natives-android-${FREETYPE_VERSION}"
+          curl -fL --retry 3 --retry-all-errors "${FREETYPE_BASE}.aar" -o freetype-android.aar
+          HARFBUZZ_BASE="https://repo.maven.apache.org/maven2/org/graphiks/kffi/harfbuzz-android-native/${HARFBUZZ_VERSION}/harfbuzz-android-native-${HARFBUZZ_VERSION}"
+          curl -fL --retry 3 --retry-all-errors "${HARFBUZZ_BASE}.aar" -o harfbuzz-android.aar
+
       - name: Extract and validate Android ARM64 binaries
         shell: bash
         run: |
           set -euo pipefail
           ROOT="$GITHUB_WORKSPACE/dist/non-js-engines-android-arm64"
-          mkdir -p "$ROOT"/{skia,yoga,wasm3,webp,ffmpeg,cronet,css-parser-node}
+          mkdir -p "$ROOT"/{skia,yoga,wasm3,webp,ffmpeg,cronet,css-parser-node,servo,freetype,harfbuzz}
           unzip -q downloads/skia-arm64.zip -d "$ROOT/skia"
           tar -xzf downloads/yoga-arm64.tgz -C "$ROOT/yoga"
           find "$ROOT/yoga" -type f -name "*.so" ! -path "*/arm64-v8a/*" -delete
@@ -84,10 +96,17 @@ jobs:
           unzip -q downloads/webp-player.aar -d "$RUNNER_TEMP/webp-aar"
           unzip -q downloads/ffmpeg-full.aar -d "$RUNNER_TEMP/ffmpeg-aar"
           unzip -q downloads/cronet-bundled.aar -d "$RUNNER_TEMP/cronet-aar"
-          mkdir -p "$ROOT/webp/lib/arm64-v8a" "$ROOT/ffmpeg/lib/arm64-v8a" "$ROOT/cronet/lib/arm64-v8a"
+          unzip -q downloads/servo-android-arm64.aar -d "$RUNNER_TEMP/servo-aar"
+          unzip -q downloads/freetype-android.aar -d "$RUNNER_TEMP/freetype-aar"
+          unzip -q downloads/harfbuzz-android.aar -d "$RUNNER_TEMP/harfbuzz-aar"
+          mkdir -p "$ROOT/webp/lib/arm64-v8a" "$ROOT/ffmpeg/lib/arm64-v8a" "$ROOT/cronet/lib/arm64-v8a" "$ROOT/servo/lib/arm64-v8a" "$ROOT/freetype/lib/arm64-v8a" "$ROOT/harfbuzz/lib/arm64-v8a"
           cp -a "$RUNNER_TEMP/webp-aar/jni/arm64-v8a/." "$ROOT/webp/lib/arm64-v8a/"
           cp -a "$RUNNER_TEMP/ffmpeg-aar/jni/arm64-v8a/." "$ROOT/ffmpeg/lib/arm64-v8a/"
           cp -a "$RUNNER_TEMP/cronet-aar/jni/arm64-v8a/." "$ROOT/cronet/lib/arm64-v8a/"
+          cp -a "$RUNNER_TEMP/servo-aar/jni/arm64-v8a/." "$ROOT/servo/lib/arm64-v8a/"
+          cp -a "$RUNNER_TEMP/freetype-aar/jni/arm64-v8a/." "$ROOT/freetype/lib/arm64-v8a/"
+          cp -a "$RUNNER_TEMP/harfbuzz-aar/jni/arm64-v8a/." "$ROOT/harfbuzz/lib/arm64-v8a/"
+          cp downloads/{servo-android-arm64.aar,freetype-android.aar,harfbuzz-android.aar} "$ROOT/"
           cp downloads/{skia-arm64.zip,yoga-arm64.tgz,wasm3-android.apk,webp-player.aar,ffmpeg-full.aar,cronet-bundled.aar,lightningcss-android-arm64.tgz} "$ROOT/"
 
           mkdir -p "$RUNNER_TEMP/lightningcss"
@@ -109,6 +128,9 @@ jobs:
           test -s "$ROOT/webp/lib/arm64-v8a/libwebpview.so" || find "$ROOT/webp/lib/arm64-v8a" -type f -name '*.so' | grep -q .
           find "$ROOT/ffmpeg/lib/arm64-v8a" -type f -name '*.so' | grep -q .
           find "$ROOT/cronet/lib/arm64-v8a" -type f -name '*.so' | grep -q .
+          find "$ROOT/servo/lib/arm64-v8a" -type f -name '*.so' | grep -q .
+          find "$ROOT/freetype/lib/arm64-v8a" -type f -name '*.so' | grep -q .
+          find "$ROOT/harfbuzz/lib/arm64-v8a" -type f -name '*.so' | grep -q .
           find "$ROOT/css-parser-node" -type f -name '*.node' | grep -q .
 
           printf "%s\\n" "$SDK_SCHEMA" > "$ROOT/SDK_SCHEMA"
@@ -122,9 +144,12 @@ jobs:
           CRONET_VERSION=$CRONET_VERSION
           WEBP_VERSION=$WEBP_VERSION
           LIGHTNINGCSS_VERSION=$LIGHTNINGCSS_VERSION
-          HTML_PARSER=NOT_AVAILABLE_AS_VERIFIED_PREBUILT_ARM64_SDK
-          STYLE_RESOLVER=NOT_AVAILABLE_AS_VERIFIED_PREBUILT_ARM64_SDK
-          FONT_ENGINE=SKIA_AND_FFMPEG_BUNDLED_DEPENDENCIES_REQUIRES_API_AUDIT
+          SERVO_VERSION=$SERVO_VERSION
+          FREETYPE_VERSION=$FREETYPE_VERSION
+          HARFBUZZ_VERSION=$HARFBUZZ_VERSION
+          HTML_PARSER=SERVO_ENGINE_INCLUDED_HTML_PARSER
+          STYLE_RESOLVER=SERVO_STYLO_INCLUDED
+          FONT_ENGINE=FREETYPE_AND_HARFBUZZ_AARS
           EOF
           (cd "$ROOT" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
 
